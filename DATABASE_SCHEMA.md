@@ -62,10 +62,11 @@ erDiagram
 CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
 CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 
--- Approved Institutional Roles (No Ordinary Nazim)
+-- Approved Institutional Roles
 CREATE TYPE institutional_role AS ENUM (
     'president',            -- Super Admin & Final Authority
-    'nazim_taleemaat',      -- Academic Inspector: View Attendance & Upload Books ONLY
+    'nazim_taleemaat',      -- Academic Directorate: Attendance View & Books/Syllabus Management
+    'nazim',                -- Assigned Academic Supervisor (View-Only)
     'campus_teacher',       -- Physical Classroom Faculty
     'online_teacher',       -- Virtual Classroom Faculty
     'alima_teacher',        -- Autonomous Alima Female Department Faculty
@@ -121,6 +122,19 @@ CREATE TYPE ad_approval_status AS ENUM (
     'approved',
     'rejected',
     'expired'
+);
+
+-- Book Request Types & Workflow Status
+CREATE TYPE book_request_type AS ENUM (
+    'add_book',             -- Teacher requests adding a new book
+    'update_book',          -- Teacher requests updating an existing book
+    'delete_book'           -- Teacher requests removing an existing book
+);
+
+CREATE TYPE book_request_status AS ENUM (
+    'pending',              -- Awaiting President or Nazim-e-Taleemaat review
+    'approved',             -- Approved and action applied to books repository
+    'rejected'              -- Rejected with recorded reason
 );
 ```
 
@@ -319,6 +333,134 @@ CREATE TABLE public.books (
 
 CREATE INDEX idx_books_course ON public.books(course_id);
 CREATE INDEX idx_books_subject ON public.books(subject_id);
+
+-- Teacher Book Requests & Approval Tracking Table
+CREATE TABLE public.book_requests (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    request_type book_request_type NOT NULL,
+    status book_request_status NOT NULL DEFAULT 'pending',
+    target_book_id UUID REFERENCES public.books(id) ON DELETE CASCADE,
+    requesting_teacher_id UUID NOT NULL REFERENCES public.teachers(id),
+    class_id UUID NOT NULL REFERENCES public.classes(id),
+    course_id UUID NOT NULL REFERENCES public.courses(id),
+    subject_id UUID REFERENCES public.subjects(id),
+    title_en VARCHAR(255) NOT NULL,
+    title_ur VARCHAR(255) NOT NULL,
+    author_en VARCHAR(255),
+    author_ur VARCHAR(255),
+    publisher VARCHAR(255),
+    description_en TEXT,
+    description_ur TEXT,
+    proposed_pdf_file_path TEXT,
+    proposed_cover_image_path TEXT,
+    request_reason TEXT NOT NULL,
+    reviewed_by_id UUID REFERENCES public.profiles(id),
+    reviewed_at TIMESTAMPTZ,
+    rejection_reason TEXT,
+    applied_book_id UUID REFERENCES public.books(id),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX idx_book_requests_status ON public.book_requests(status);
+CREATE INDEX idx_book_requests_teacher ON public.book_requests(requesting_teacher_id);
+CREATE INDEX idx_book_requests_class ON public.book_requests(class_id);
+
+-- Secure Dual-Authority Approval Function (President OR Nazim-e-Taleemaat)
+CREATE OR REPLACE FUNCTION public.process_book_request(
+    p_request_id UUID,
+    p_action VARCHAR, -- 'approved' or 'rejected'
+    p_rejection_reason TEXT DEFAULT NULL
+)
+RETURNS JSONB AS $$
+DECLARE
+    v_request RECORD;
+    v_reviewer_role institutional_role;
+    v_new_book_id UUID;
+BEGIN
+    -- Verify caller is President or Nazim-e-Taleemaat
+    SELECT role INTO v_reviewer_role FROM public.profiles WHERE id = auth.uid() AND is_active = TRUE;
+    IF v_reviewer_role NOT IN ('president', 'nazim_taleemaat') THEN
+        RAISE EXCEPTION 'Unauthorized: Only President or Nazim-e-Taleemaat can process book requests.';
+    END IF;
+
+    -- Fetch and lock request to prevent race condition / duplicate approvals
+    SELECT * INTO v_request FROM public.book_requests WHERE id = p_request_id FOR UPDATE;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Book request not found.';
+    END IF;
+    IF v_request.status != 'pending' THEN
+        RAISE EXCEPTION 'Request has already been processed with status: %', v_request.status;
+    END IF;
+
+    IF p_action = 'rejected' THEN
+        UPDATE public.book_requests
+        SET status = 'rejected',
+            reviewed_by_id = auth.uid(),
+            reviewed_at = NOW(),
+            rejection_reason = p_rejection_reason,
+            updated_at = NOW()
+        WHERE id = p_request_id;
+
+        RETURN jsonb_build_object('success', true, 'status', 'rejected');
+    ELSIF p_action = 'approved' THEN
+        IF v_request.request_type = 'add_book' THEN
+            INSERT INTO public.books (
+                subject_id, course_id, uploaded_by, title_en, title_ur,
+                author_en, author_ur, publisher, description_en, description_ur,
+                pdf_file_path, cover_image_path, is_published
+            ) VALUES (
+                v_request.subject_id, v_request.course_id, v_request.requesting_teacher_id,
+                v_request.title_en, v_request.title_ur, v_request.author_en, v_request.author_ur,
+                v_request.publisher, v_request.description_en, v_request.description_ur,
+                v_request.proposed_pdf_file_path, v_request.proposed_cover_image_path, TRUE
+            ) RETURNING id INTO v_new_book_id;
+
+            UPDATE public.book_requests
+            SET status = 'approved',
+                reviewed_by_id = auth.uid(),
+                reviewed_at = NOW(),
+                applied_book_id = v_new_book_id,
+                updated_at = NOW()
+            WHERE id = p_request_id;
+        ELSIF v_request.request_type = 'update_book' THEN
+            UPDATE public.books
+            SET title_en = COALESCE(v_request.title_en, title_en),
+                title_ur = COALESCE(v_request.title_ur, title_ur),
+                author_en = COALESCE(v_request.author_en, author_en),
+                author_ur = COALESCE(v_request.author_ur, author_ur),
+                publisher = COALESCE(v_request.publisher, publisher),
+                description_en = COALESCE(v_request.description_en, description_en),
+                description_ur = COALESCE(v_request.description_ur, description_ur),
+                pdf_file_path = COALESCE(v_request.proposed_pdf_file_path, pdf_file_path),
+                cover_image_path = COALESCE(v_request.proposed_cover_image_path, cover_image_path),
+                updated_at = NOW()
+            WHERE id = v_request.target_book_id;
+
+            UPDATE public.book_requests
+            SET status = 'approved',
+                reviewed_by_id = auth.uid(),
+                reviewed_at = NOW(),
+                applied_book_id = v_request.target_book_id,
+                updated_at = NOW()
+            WHERE id = p_request_id;
+        ELSIF v_request.request_type = 'delete_book' THEN
+            DELETE FROM public.books WHERE id = v_request.target_book_id;
+
+            UPDATE public.book_requests
+            SET status = 'approved',
+                reviewed_by_id = auth.uid(),
+                reviewed_at = NOW(),
+                updated_at = NOW()
+            WHERE id = p_request_id;
+        END IF;
+
+        RETURN jsonb_build_object('success', true, 'status', 'approved');
+    ELSE
+        RAISE EXCEPTION 'Invalid action. Must be approved or rejected.';
+    END IF;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER;
 ```
 
 ### 4.4 `classes`, `class_enrollments` & `teacher_assignments`

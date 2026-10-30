@@ -45,7 +45,7 @@
 | **Exam Results (10-Day Ephemeral)** | **Approve & Publish** (Exclusive) | **DENIED** | **Enter Marks** (Assigned Class) | **Enter Marks** (Assigned Class) | **Enter Marks** (Assigned Class) | **DENIED** | **View Self** (Active+Archive) | **View Child** (Active+Archive) |
 | **Advertisement Submission & Approval** | **Approve & Publish** (Exclusive) | **Submit Only** | **Submit Only** | **Submit Only** | **Submit Only** | **Submit Only** | **Submit Only** | **Submit Only** |
 | **Online Interactive Teaching Board** | **Full Monitor** (All Cohorts) | **DENIED** | **DENIED** (No Campus Use) | **Live Teach** (Assigned Only) | **DENIED** | **DENIED** | **Live Stream** (Enrolled Only) | **DENIED** |
-| **Books & Syllabus PDF Repository** | **Full Control** (CRUD/Reorganize) | **Add & Upload Books** (Only) | **View/Read** (Approved) | **View/Read** (Approved) | **View/Read** (Approved) | **DENIED** | **View/Read** (Enrolled) | **DENIED** |
+| **Books & Syllabus Repository** | **Full Control** (CRUD/Approve) | **Full Repository CRUD** (Approve/Reject) | **Submit Requests** (Assigned Class) | **Submit Requests** (Assigned Class) | **Submit Requests** (Assigned Class) | **DENIED** | **View/Read** (Enrolled) | **DENIED** |
 | **Islamic Calendar Lunar Calibration** | **Exclusive Offset** (+1/0/-1 Day) | **DENIED** | **DENIED** | **DENIED** | **DENIED** | **DENIED** | **View Feed** | **View Feed** |
 | **System Audit Logs & Security Vaults** | **Exclusive Audit** (All Events) | **DENIED** | **DENIED** | **DENIED** | **DENIED** | **DENIED** | **DENIED** | **DENIED** |
 
@@ -383,6 +383,10 @@ External individuals, businesses, and institutions can submit advertisements via
 5. **`zakat_donations` & `imdad_donations`:**
    - **Only the President** has management and distribution authority.
    - Accountants, Nazim-e-Taleemaat, and teachers have **zero modification or view access** to beneficiary identities and disbursements.
+6. **`books` & `book_requests` (Approval-Based Book Management):**
+   - **`books`:** President and Nazim-e-Taleemaat have full CRUD permissions over published books. Teachers and students have read-only access to published books.
+   - **`book_requests`:** Teachers can `INSERT` requests (Add, Update, Delete) strictly for classes where `is_assigned_teacher(class_id) = TRUE`. Teachers can view only their own submitted requests.
+   - **Approval Authority:** Either the **President** OR **Nazim-e-Taleemaat** can approve or reject teacher requests via the atomic `process_book_request` database function, which locks the row (`FOR UPDATE`) to prevent duplicate or conflicting approvals. Pending requests never mutate the published book repository.
 
 ### 11.2 Secret Management & Zero-Trust Mandate
 - No secret keys (Meta Permanent Token, Gateway Webhook Secrets, Resend API Keys) shall ever be included in the frontend client application bundle.

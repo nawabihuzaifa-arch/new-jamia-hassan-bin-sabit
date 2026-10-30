@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100" height="100">
+  <defs>
+    <linearGradient id="islamicGold" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#f59e0b" />
+      <stop offset="100%" stop-color="#b45309" />
+    </linearGradient>
+    <linearGradient id="deepGreen" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#065f46" />
+      <stop offset="100%" stop-color="#022c22" />
+    </linearGradient>
+  </defs>
+  <!-- Outer Circular Border -->
+  <circle cx="50" cy="50" r="46" fill="url(#deepGreen)" stroke="url(#islamicGold)" stroke-width="3" />
+  <circle cx="50" cy="50" r="41" fill="none" stroke="#d97706" stroke-width="1" stroke-dasharray="2,2" />
+  
+  <!-- Minaret / Arch Element -->
+  <path d="M 50 16 C 45 28 40 32 40 46 L 60 46 C 60 32 55 28 50 16 Z" fill="url(#islamicGold)" />
+  
+  <!-- Star & Crescent motif -->
+  <circle cx="50" cy="24" r="2.5" fill="#fef3c7" />
+
+  <!-- Open Quran / Book -->
+  <path d="M 50 56 Q 38 48 26 53 L 26 73 Q 38 68 50 75 Q 62 68 74 73 L 74 53 Q 62 48 50 56 Z" fill="#ffffff" stroke="url(#islamicGold)" stroke-width="1.5" />
+  <line x1="50" y1="56" x2="50" y2="75" stroke="#b45309" stroke-width="1.5" />
+  
+  <!-- Quran Book Stand (Rehal) -->
+  <path d="M 36 73 L 46 84 L 54 84 L 64 73" fill="none" stroke="url(#islamicGold)" stroke-width="2" stroke-linecap="round" />
+  <line x1="42" y1="78" x2="58" y2="78" stroke="url(#islamicGold)" stroke-width="2" />
+</svg>
+

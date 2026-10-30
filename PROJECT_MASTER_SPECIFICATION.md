@@ -71,18 +71,24 @@ The system defines exactly eight (8) authorized actors. Any attempt to introduce
 - **Capabilities:**
   - Full CRUD operations over all user accounts (activation, suspension, role assignment).
   - Creation and curriculum configuration of all academic courses, academic years, levels, and subjects.
-  - Complete control over Books & Syllabus repository.
+  - Complete authority over Books & Syllabus repository: Add new books, edit/update existing books, delete books.
+  - Approve or reject teacher book requests (additions, updates, deletions).
   - Final approval and publishing authority for Examination Results and Public Advertisements.
   - Oversight of Fees, Zakat, and Imdad ledgers, payment gateways, and official QR codes.
   - Management of Campus TV/LED Display feeds and public website content.
   - Full access to institutional audit logs and analytical dashboards.
 
-#### 2. Nazim-e-Taleemaat (Academic Inspector)
-- **Strictly Restricted Permissions (Only 3 Allowed Operations):**
+#### 2. Nazim-e-Taleemaat (Academic Directorate)
+- **Approved Permissions:**
   1. **View Teacher Attendance:** Real-time and historical view across Campus and Online departments.
   2. **View Student Attendance:** Class-wise and student-wise attendance records.
-  3. **Add & Upload Books:** Contribute learning resources and syllabi to the central repository.
-- **Explicit Denials:** Absolutely no authority to create, edit, or delete student/teacher profiles, alter enrollments, touch financial records, modify courses, change system settings, or publish results.
+  3. **Manage Books & Syllabus:** Can add, upload, edit, update, and delete books in the central Books & Syllabus repository.
+  4. **Approve / Reject Teacher Book Requests:** Review book requests submitted by teachers and apply or reject requested actions.
+- **Strictly Prohibited:** Absolutely no authority over student/teacher profile CRUD, admissions, fees, donations, Zakat, Imdad, course creation, system settings, or result publication.
+
+#### 2B. Nazim (Assigned Academic Supervisor - View Only)
+- View only assigned classes, schedules, students, and classroom activities.
+- Zero CRUD, financial, or system administration permissions.
 
 #### 3. Campus Teacher
 - Restricted strictly to assigned physical classrooms.
@@ -91,6 +97,7 @@ The system defines exactly eight (8) authorized actors. Any attempt to introduce
 - Record classroom activities, homework, and academic remarks.
 - Access approved campus syllabus and lesson resources.
 - Enter campus examination scores for authorized subjects.
+- **Book Requests:** Can submit new book requests, update requests, and deletion requests for their assigned classes only (uploading PDFs, covers, and descriptions). Cannot directly publish, edit, or delete approved books without authorization.
 - **Prohibited:** Cannot view online classes, online boards, or unassigned physical classrooms.
 
 #### 4. Online Teacher
@@ -100,6 +107,7 @@ The system defines exactly eight (8) authorized actors. Any attempt to introduce
 - Mark online attendance and notify parents of enrolled virtual students.
 - Upload digital supplementary study material.
 - Conduct online assessments and quizzes.
+- **Book Requests:** Can submit new book requests, update requests, and deletion requests for their assigned online classes only. Cannot directly publish, edit, or delete approved books without authorization.
 - **Prohibited:** Cannot access campus classroom management or physical room allocations.
 
 #### 5. Alima Teacher
@@ -107,6 +115,7 @@ The system defines exactly eight (8) authorized actors. Any attempt to introduce
 - Dedicated Alima dashboard maintaining strict privacy and segregated academic workflows.
 - Manage assigned Alima students, attendance, syllabus, and examination evaluations.
 - Access curated Alima classical literature and fiqh resources.
+- **Book Requests:** Can submit new book requests, update requests, and deletion requests for their assigned Alima classes only. Cannot directly publish, edit, or delete approved books without authorization.
 
 #### 6. Student
 - Individual authenticated access to personal student portal.
@@ -149,7 +158,52 @@ The academic structure is fully dynamic. Durations, levels, subjects, and book m
 
 ---
 
-## 5. REVENUE & SACRED FUNDS SEGREGATION
+## 5. BOOKS & SYLLABUS MANAGEMENT: APPROVAL WORKFLOW & REQUEST TRACKING
+
+The Books & Syllabus module implements an approval-based workflow governing all additions, updates, and removals of educational resources.
+
+### 5.1 Dual-Authority Governance Structure
+- **President / Super Admin:** Supreme authority over all books, syllabus, courses, academic levels, and classes. Can directly add, edit, or delete any book in the repository. Has full authority to review, approve, or reject teacher requests.
+- **Nazim-e-Taleemaat:** Direct administrative authority within Books & Syllabus. Can add, upload, edit, update, and delete books in the central repository. Can review, approve, or reject teacher book requests.
+- **Teachers (Campus, Online, Alima):** Restricted strictly to their assigned classes. Teachers cannot directly publish, edit, or delete books. Instead, they submit structured requests with proposed PDFs, covers, and details.
+
+### 5.2 Approval Workflow Lifecycle
+```
+┌─────────────────────────────────┐
+│     TEACHER SUBMISSION          │
+│  - New Book Request             │
+│  - Book Update Request          │
+│  - Book Deletion Request        │
+│  (Assigned Classes Only)        │
+└────────────────┬────────────────┘
+                 │ Status: `pending`
+                 ▼
+┌────────────────────────────────────────────────────────┐
+│     DUAL-AUTHORITY APPROVAL PANEL                      │
+│     (Reviewed by President OR Nazim-e-Taleemaat)       │
+└───────────────┬────────────────────────┬───────────────┘
+                │                        │
+       [APPROVE ACTION]         [REJECT ACTION]
+                │                        │
+                ▼                        ▼
+┌──────────────────────────────┐ ┌──────────────────────────────┐
+│  APPLY ACTION TO REPOSITORY  │ │  REJECT & RECORD REASON      │
+│  - Insert new book, OR       │ │  - Status: `rejected`        │
+│  - Update existing book, OR  │ │  - Reason stored in log      │
+│  - Delete targeted book      │ │  - Teacher receives feedback │
+│  Status: `approved`          │ │  - Repository unchanged      │
+└──────────────────────────────┘ └──────────────────────────────┘
+```
+
+1. **Submission:** Teacher uploads PDF and cover, selects assigned course/class/subject, specifies request type (`add_book`, `update_book`, `delete_book`), and provides justification.
+2. **Isolation:** While in `pending` state, the request has zero impact on the published books repository accessible to students.
+3. **Dual Review:** Either the President OR Nazim-e-Taleemaat can act upon the request.
+4. **Race Condition & Duplicate Prevention:** The PostgreSQL approval function uses `FOR UPDATE` row locking to ensure that once a request is approved or rejected by either authority, subsequent actions are rejected.
+5. **Request Tracking & Audit:** Full tracking of requesting teacher, assigned class, book details, reviewing authority (`reviewed_by_id`), exact timestamp (`reviewed_at`), and rejection reason if applicable.
+
+---
+
+## 6. REVENUE & SACRED FUNDS SEGREGATION
 
 The financial architecture guarantees that holy funds (Zakat and Imdad) are never co-mingled with institutional tuition or general revenues.
 
@@ -174,7 +228,7 @@ The financial architecture guarantees that holy funds (Zakat and Imdad) are neve
 
 ---
 
-## 6. EXAMINATION LIFECYCLE & 10-DAY EPHEMERAL PUBLIC DISPLAY
+## 7. EXAMINATION LIFECYCLE & 10-DAY EPHEMERAL PUBLIC DISPLAY
 
 To balance institutional transparency with long-term student data privacy:
 
@@ -200,7 +254,7 @@ To balance institutional transparency with long-term student data privacy:
 
 ---
 
-## 7. PARENT WHATSAPP ATTENDANCE NOTIFICATION SPECIFICATION
+## 8. PARENT WHATSAPP ATTENDANCE NOTIFICATION SPECIFICATION
 
 Attendance check-in triggers an automated dispatch through the WhatsApp Cloud API:
 
@@ -229,7 +283,7 @@ JAMIYA HASSAN BIN SABIT
 
 ---
 
-## 8. ONLINE INTERACTIVE TEACHING BOARD
+## 9. ONLINE INTERACTIVE TEACHING BOARD
 
 Exclusively available in the Online Classrooms. Designed to emulate an advanced madrasa whiteboard:
 
@@ -240,7 +294,7 @@ Exclusively available in the Online Classrooms. Designed to emulate an advanced 
 
 ---
 
-## 9. PUBLIC LED DISPLAY & DIGITAL SIGNAGE (CAMPUS KIOSK)
+## 10. PUBLIC LED DISPLAY & DIGITAL SIGNAGE (CAMPUS KIOSK)
 
 A specialized full-screen, low-latency kiosk view (`/display/kiosk`) designed for high-resolution displays across the institutional campus:
 - **Carousel Rotation:**
@@ -253,7 +307,7 @@ A specialized full-screen, low-latency kiosk view (`/display/kiosk`) designed fo
 
 ---
 
-## 10. INSTITUTION CAPACITY COMMITMENT
+## 11. INSTITUTION CAPACITY COMMITMENT
 
 - **Design Target:** 5,000 Active Students and 2,000 Active Faculty Members.
 - **Database Indexing:** B-Tree and Composite indexing over `(department_id, class_id, status)` and `(academic_year_id, course_id)` ensure query times under 20ms even under peak concurrent morning attendance operations.
