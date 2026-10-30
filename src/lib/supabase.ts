@@ -1,7 +1,9 @@
 import { createClient } from '@supabase/supabase-js';
 
-const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || 'https://jhasan-institution.supabase.co';
-const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY || 'dummy-anon-key';
+const env = (typeof import.meta !== 'undefined' && import.meta.env) ? import.meta.env : ((typeof process !== 'undefined' && process.env) as any) || {};
+
+const supabaseUrl = env.VITE_SUPABASE_URL || 'https://jhasan-institution.supabase.co';
+const supabaseAnonKey = env.VITE_SUPABASE_ANON_KEY || 'dummy-anon-key';
 
 export const isLiveSupabaseConfigured = 
   supabaseUrl !== 'https://your-project.supabase.co' && 
