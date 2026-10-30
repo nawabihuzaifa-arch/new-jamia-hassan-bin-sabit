@@ -190,3 +190,153 @@ export interface TeacherAssignment {
   subject?: Subject;
 }
 
+export interface Student {
+  id: string;
+  profile_id: string;
+  admission_number: string;
+  current_level_id: string;
+  date_of_birth: string;
+  enrollment_status: 'active' | 'graduated' | 'suspended' | 'withdrawn';
+  emergency_contact: string;
+  enrollment_date: string;
+  profile?: UserProfile;
+}
+
+export interface Parent {
+  id: string;
+  profile_id: string;
+  student_id: string;
+  relationship_type: 'father' | 'mother' | 'guardian';
+  whatsapp_number: string;
+  whatsapp_notifications_enabled: boolean;
+  residential_address?: string;
+  profile?: UserProfile;
+  student?: Student;
+}
+
+export interface ClassEnrollment {
+  id: string;
+  class_id: string;
+  student_id: string;
+  enrolled_at: string;
+  status: 'active' | 'inactive';
+  student?: Student;
+  class?: ClassRoom;
+}
+
+export interface AttendanceRecord {
+  id: string;
+  class_id: string;
+  student_id: string;
+  marked_by_teacher_id: string;
+  attendance_date: string;
+  status: AttendanceStatus;
+  arrival_time: string;
+  departure_time?: string;
+  remarks?: string;
+  created_at: string;
+  updated_at: string;
+  student?: Student;
+  class?: ClassRoom;
+  latest_notification?: NotificationLog;
+}
+
+export interface NotificationLog {
+  id: string;
+  attendance_record_id: string;
+  parent_id: string;
+  recipient_whatsapp: string;
+  idempotency_key: string;
+  message_payload: {
+    template_name: string;
+    student_name: string;
+    class_name: string;
+    date: string;
+    time: string;
+    session_type: 'arrival' | 'departure';
+  };
+  delivery_status: NotificationDeliveryStatus;
+  provider_message_id?: string;
+  error_message?: string;
+  dispatched_at: string;
+  updated_at: string;
+}
+
+export type SupportedScript = 'urdu' | 'arabic' | 'english' | 'hindi';
+
+export interface BoardTextCard {
+  id: string;
+  script: SupportedScript;
+  text: string;
+  font_size: number;
+  is_bold: boolean;
+  is_italic: boolean;
+  color: string;
+  background_color: string;
+  alignment: 'right' | 'left' | 'center';
+  direction: 'rtl' | 'ltr';
+  created_at: string;
+}
+
+export interface BoardCanvasElement {
+  id: string;
+  tool: 'pen' | 'eraser' | 'line' | 'rectangle' | 'circle';
+  color: string;
+  stroke_width: number;
+  points: { x: number; y: number }[];
+}
+
+export interface IslamicCalloutWidget {
+  id: string;
+  type: 'ayah' | 'hadith';
+  arabic_text: string;
+  urdu_translation: string;
+  english_translation: string;
+  reference: string;
+}
+
+export interface ArabicGrammarWidget {
+  id: string;
+  root_word: string;
+  root_meaning: string;
+  past_tense: string; // Maadhi
+  present_tense: string; // Mudhari
+  verbal_noun: string; // Masdar
+  active_participle: string; // Ism al-Fa'il
+}
+
+export interface LessonBoardDelta {
+  text_cards: BoardTextCard[];
+  drawing_elements: BoardCanvasElement[];
+  islamic_callouts: IslamicCalloutWidget[];
+  grammar_widgets: ArabicGrammarWidget[];
+}
+
+export interface OnlineLesson {
+  id: string;
+  class_id: string;
+  teacher_id: string;
+  subject_id?: string;
+  lesson_title_en: string;
+  lesson_title_ur: string;
+  scheduled_start: string;
+  scheduled_end?: string;
+  is_live: boolean;
+  active_script: SupportedScript;
+  created_at: string;
+  updated_at: string;
+  class?: ClassRoom;
+}
+
+export interface LessonBoardContent {
+  id: string;
+  lesson_id: string;
+  page_number: number;
+  content_delta: LessonBoardDelta;
+  html_snapshot?: string;
+  last_modified_by: string;
+  created_at: string;
+  updated_at: string;
+}
+
+

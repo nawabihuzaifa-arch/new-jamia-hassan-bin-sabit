@@ -63,9 +63,12 @@ async function runComprehensiveVerification() {
     'supabase/migrations/20261030000001_initial_schema.sql',
     'supabase/migrations/20261030000002_rls_and_functions.sql',
     'supabase/migrations/20261030000003_storage_buckets.sql',
+    'supabase/migrations/20261030000004_online_board_and_attendance.sql',
     'src/types/database.ts',
     'src/lib/supabase.ts',
     'src/services/books.service.ts',
+    'src/services/attendance.service.ts',
+    'src/services/online-board.service.ts',
     'src/contexts/AuthContext.tsx',
     'src/contexts/LanguageContext.tsx',
     'src/components/books/BookCard.tsx',
@@ -73,7 +76,11 @@ async function runComprehensiveVerification() {
     'src/components/books/AddEditBookModal.tsx',
     'src/components/books/TeacherBookRequestModal.tsx',
     'src/components/books/BookRequestsApprovalPanel.tsx',
+    'src/components/attendance/AttendanceSheet.tsx',
+    'src/components/board/OnlineTeachingBoard.tsx',
     'src/pages/BooksManagementPage.tsx',
+    'src/pages/AttendancePage.tsx',
+    'src/pages/OnlineBoardPage.tsx',
     'src/pages/HomePage.tsx',
     'src/pages/LoginPage.tsx',
     'src/routes/AppRoutes.tsx',
@@ -116,6 +123,18 @@ async function runComprehensiveVerification() {
   const migration3 = fs.readFileSync('supabase/migrations/20261030000003_storage_buckets.sql', 'utf-8');
   recordTest('Migrations', 'Migration 003 creates book-pdfs and book-covers buckets', 
     migration3.includes('book-pdfs') && migration3.includes('book-covers'));
+
+  const migration4 = fs.readFileSync('supabase/migrations/20261030000004_online_board_and_attendance.sql', 'utf-8');
+  recordTest('Migrations', 'Migration 004 defines online_lessons and lesson_board_content', 
+    migration4.includes('CREATE TABLE IF NOT EXISTS public.online_lessons') &&
+    migration4.includes('CREATE TABLE IF NOT EXISTS public.lesson_board_content'));
+  recordTest('Migrations', 'Migration 004 implements is_assigned_online_teacher security function', 
+    migration4.includes('CREATE OR REPLACE FUNCTION public.is_assigned_online_teacher'));
+  recordTest('Migrations', 'Migration 004 implements is_enrolled_online_student security function', 
+    migration4.includes('CREATE OR REPLACE FUNCTION public.is_enrolled_online_student'));
+  recordTest('Migrations', 'Migration 004 enforces RLS policies on online lessons and board content', 
+    migration4.includes('ALTER TABLE public.online_lessons ENABLE ROW LEVEL SECURITY') &&
+    migration4.includes('ALTER TABLE public.lesson_board_content ENABLE ROW LEVEL SECURITY'));
 
   // ------------------------------------------------------------------
   // 3. BOOKS & SYLLABUS SERVICE VERIFICATION
@@ -244,9 +263,155 @@ async function runComprehensiveVerification() {
     deleteOk && !repoAfterDelete.some(b => b.id === testBook.id));
 
   // ------------------------------------------------------------------
-  // 4. ROLE-BASED ACCESS CONTROL & BOUNDARIES AUDIT
+  // 4. ATTENDANCE & WHATSAPP PARENT NOTIFICATIONS VERIFICATION
   // ------------------------------------------------------------------
-  console.log('\n--- 4. Role Permissions & Strict Boundary Verification ---');
+  console.log('\n--- 4. Attendance & WhatsApp Parent Notifications ---');
+
+  const { AttendanceService } = await import('../src/services/attendance.service');
+  const today = new Date().toISOString().split('T')[0];
+
+  // A. Assigned Teacher marks attendance
+  const markRes = await AttendanceService.markAttendance({
+    class_id: 'class-campus-deeniyat-1',
+    student_id: 'std-deeniyat-01',
+    teacher_id: 't-campus-1',
+    teacher_role: 'campus_teacher',
+    attendance_date: today,
+    status: 'present',
+    arrival_time: '08:15',
+  });
+  recordTest('Attendance', 'Assigned teacher marks student attendance', markRes.success === true);
+
+  // B. Unassigned teacher marking blocked
+  let unassignedBlocked = false;
+  try {
+    await AttendanceService.markAttendance({
+      class_id: 'class-online-arabic-1',
+      student_id: 'std-online-01',
+      teacher_id: 't-campus-1',
+      teacher_role: 'campus_teacher',
+      attendance_date: today,
+      status: 'present',
+    });
+  } catch (err: any) {
+    unassignedBlocked = err.message.includes('not assigned to class');
+  }
+  recordTest('Attendance', 'Unassigned teacher marking attendance is strictly blocked', unassignedBlocked);
+
+  // C. WhatsApp Arrival Alert for consented parent
+  const arrivalAlert = await AttendanceService.sendWhatsAppAttendanceAlert({
+    class_id: 'class-campus-deeniyat-1',
+    student_id: 'std-deeniyat-01',
+    teacher_id: 't-campus-1',
+    teacher_role: 'campus_teacher',
+    session_type: 'arrival',
+    attendance_date: today,
+  });
+  recordTest('WhatsApp', 'Assigned teacher sends WhatsApp arrival alert', arrivalAlert.success === true && arrivalAlert.delivery_status === 'sent');
+
+  // D. Parent Consent Check (Disabled consent cancels dispatch)
+  const consentAlert = await AttendanceService.sendWhatsAppAttendanceAlert({
+    class_id: 'class-campus-deeniyat-1',
+    student_id: 'std-deeniyat-02',
+    teacher_id: 't-campus-1',
+    teacher_role: 'campus_teacher',
+    session_type: 'arrival',
+    attendance_date: today,
+  });
+  recordTest('WhatsApp', 'Parent without consent is prevented from receiving WhatsApp', consentAlert.delivery_status === 'cancelled');
+
+  // E. Idempotency Check
+  const dupeAlert = await AttendanceService.sendWhatsAppAttendanceAlert({
+    class_id: 'class-campus-deeniyat-1',
+    student_id: 'std-deeniyat-01',
+    teacher_id: 't-campus-1',
+    teacher_role: 'campus_teacher',
+    session_type: 'arrival',
+    attendance_date: today,
+  });
+  recordTest('WhatsApp', 'Idempotency prevents duplicate WhatsApp alert on same day', dupeAlert.success === false && dupeAlert.error?.includes('Duplicate'));
+
+  // F. Unassigned teacher cannot send WhatsApp
+  const unassignedWA = await AttendanceService.sendWhatsAppAttendanceAlert({
+    class_id: 'class-online-arabic-1',
+    student_id: 'std-online-01',
+    teacher_id: 't-campus-1',
+    teacher_role: 'campus_teacher',
+    session_type: 'arrival',
+    attendance_date: today,
+  });
+  recordTest('WhatsApp', 'Unassigned teacher is forbidden from sending WhatsApp alerts', unassignedWA.success === false);
+
+  // G. Nazim-e-Taleemaat cannot send WhatsApp
+  const nazimWA = await AttendanceService.sendWhatsAppAttendanceAlert({
+    class_id: 'class-campus-deeniyat-1',
+    student_id: 'std-deeniyat-01',
+    teacher_id: 'p-taleemaat',
+    teacher_role: 'nazim_taleemaat',
+    session_type: 'arrival',
+    attendance_date: today,
+  });
+  recordTest('WhatsApp', 'Nazim-e-Taleemaat is forbidden from dispatching WhatsApp alerts', nazimWA.success === false);
+
+  // ------------------------------------------------------------------
+  // 5. ONLINE INTERACTIVE TEACHING BOARD VERIFICATION
+  // ------------------------------------------------------------------
+  console.log('\n--- 5. Online Interactive Teaching Board Verification ---');
+
+  const { OnlineBoardService } = await import('../src/services/online-board.service');
+
+  // A. Assigned Online Teacher access
+  const otAccess = OnlineBoardService.verifyBoardAccess('online_teacher', 't-online-1', 'class-online-arabic-1', true);
+  recordTest('OnlineBoard', 'Assigned online teacher granted full board edit access', otAccess.authorized && otAccess.canEdit);
+
+  // B. Enrolled Online Student access
+  const osAccess = OnlineBoardService.verifyBoardAccess('student', 'std-online-01', 'class-online-arabic-1', true);
+  recordTest('OnlineBoard', 'Enrolled online student granted view-only stream access', osAccess.authorized && !osAccess.canEdit);
+
+  // C. Campus Teacher blocked
+  const ctAccess = OnlineBoardService.verifyBoardAccess('campus_teacher', 't-campus-1', 'class-online-arabic-1', true);
+  recordTest('OnlineBoard', 'Campus teacher denied access to online board', !ctAccess.authorized);
+
+  // D. Campus Class blocked from online board
+  const ccAccess = OnlineBoardService.verifyBoardAccess('president', 'p-president', 'class-campus-deeniyat-1', false);
+  recordTest('OnlineBoard', 'Campus class cannot use online teaching board', !ccAccess.authorized);
+
+  // E. Multi-script text card
+  const activeLesson = await OnlineBoardService.getActiveLesson('class-online-arabic-1');
+  if (activeLesson) {
+    const card = await OnlineBoardService.addTextCard(activeLesson.id, {
+      script: 'arabic',
+      text: 'قَالَ رَسُولُ اللَّهِ ﷺ: خَيْرُكُمْ مَنْ تَعَلَّمَ الْقُرْآنَ وَعَلَّمَهُ',
+      font_size: 24,
+      is_bold: true,
+      is_italic: false,
+      color: '#1e3a8a',
+      background_color: '#ffffff',
+      alignment: 'center',
+      direction: 'rtl',
+    });
+    recordTest('OnlineBoard', 'Arabic text card posted to online board with RTL direction', card.script === 'arabic' && card.direction === 'rtl');
+
+    // F. Islamic Callout
+    const callout = await OnlineBoardService.addIslamicCallout(activeLesson.id, {
+      type: 'hadith',
+      arabic_text: 'طَلَبُ الْعِلْمِ فَرِيضَةٌ عَلَى كُلِّ مُسْلِمٍ',
+      urdu_translation: 'علم دین حاصل کرنا ہر مسلمان پر فرض ہے۔',
+      english_translation: 'Seeking knowledge is an obligation upon every Muslim.',
+      reference: 'سنن ابن ماجہ: 224',
+    });
+    recordTest('OnlineBoard', 'Hadith callout widget inserted on board', !!callout);
+
+    // G. PDF Handout Generation
+    const delta = await OnlineBoardService.getLessonBoardContent(activeLesson.id);
+    const pdfDoc = OnlineBoardService.generateLessonHandoutPdf(activeLesson, delta);
+    recordTest('OnlineBoard', 'High-fidelity PDF lesson notes generated successfully', pdfDoc.output().length > 500);
+  }
+
+  // ------------------------------------------------------------------
+  // 6. ROLE-BASED ACCESS CONTROL & BOUNDARIES AUDIT
+  // ------------------------------------------------------------------
+  console.log('\n--- 6. Role Permissions & Strict Boundary Verification ---');
 
   const { INITIAL_PRESET_USERS } = await import('../src/contexts/AuthContext');
 
@@ -306,3 +471,4 @@ runComprehensiveVerification().catch(err => {
   console.error('Audit execution error:', err);
   process.exit(1);
 });
+

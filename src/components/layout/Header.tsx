@@ -12,7 +12,9 @@ import {
   Home, 
   GraduationCap, 
   FileCheck2,
-  ChevronDown
+  ChevronDown,
+  MessageSquare,
+  MonitorPlay
 } from 'lucide-react';
 
 export const Header: React.FC = () => {
@@ -112,6 +114,26 @@ export const Header: React.FC = () => {
               <span>{t('نظامتِ کتب و منظوری پینل', 'Books Directorate & Approvals')}</span>
             </Link>
           )}
+
+          <Link
+            to="/attendance"
+            className={`px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 transition-colors ${
+              location.pathname === '/attendance' ? 'bg-white/15 text-amber-300' : 'text-emerald-100 hover:bg-white/10'
+            }`}
+          >
+            <MessageSquare className="w-4 h-4 text-emerald-400" />
+            <span>{t('حاضری و واٹس ایپ', 'Attendance & WhatsApp')}</span>
+          </Link>
+
+          <Link
+            to="/online-board"
+            className={`px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 transition-colors ${
+              location.pathname === '/online-board' ? 'bg-white/15 text-amber-300' : 'text-emerald-100 hover:bg-white/10'
+            }`}
+          >
+            <MonitorPlay className="w-4 h-4 text-sky-400" />
+            <span>{t('آن لائن تختہ تحریر', 'Online Teaching Board')}</span>
+          </Link>
         </nav>
 
         {/* User Role Switcher & Profile Badge */}
