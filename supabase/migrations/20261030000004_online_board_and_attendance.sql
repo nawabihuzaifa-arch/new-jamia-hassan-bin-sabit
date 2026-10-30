@@ -212,3 +212,4 @@ USING (
           AND p.profile_id = auth.uid()
     )
 );
+
