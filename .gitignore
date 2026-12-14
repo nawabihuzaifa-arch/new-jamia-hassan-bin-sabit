@@ -1,0 +1,23 @@
+# Dependencies & Build Outputs
+node_modules/
+dist/
+*.tsbuildinfo
+
+# Environment Variables & Secrets (NEVER commit .env or secret dumps)
+.env
+.env.*
+!.env.example
+!.env.*.example
+
+# Backup Bundles, Archives & Database Dumps
+backups/
+*.bundle
+*.tar.gz
+*.zip
+supabase_*_backup_*.sql
+
+# Editor, OS & Runtime Artifacts
+.DS_Store
+Thumbs.db
+*.log
+.aistudio/

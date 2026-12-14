@@ -1,0 +1,106 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  body {
+    @apply antialiased text-slate-800 bg-slate-50;
+  }
+}
+
+/* Nastaliq text rendering enhancement — zero letter-spacing preserves cursive Urdu joining */
+.font-urdu {
+  font-family: 'Noto Nastaliq Urdu', 'Jameel Noori Nastaleeq', 'Al Qalam Taj Nastaleeq', serif;
+  line-height: 2.25;
+  letter-spacing: 0 !important;
+  word-spacing: 0.12em;
+  text-transform: none !important;
+  font-feature-settings: "kern" 1, "liga" 1, "calt" 1, "ccmp" 1, "mark" 1, "mkmk" 1;
+  text-rendering: optimizeLegibility;
+}
+
+/* Devanagari Hindi typography enhancement */
+.font-hindi {
+  font-family: 'Noto Sans Devanagari', 'Inter', system-ui, sans-serif;
+  line-height: 1.65;
+}
+
+.font-arabic {
+  font-family: 'Amiri', 'Scheherazade New', 'Traditional Arabic', serif;
+  letter-spacing: 0 !important;
+}
+
+/* Dedicated Urdu/Arabic calligraphic brand typography for جامعہ حسّان بن ثابتؓ (RTL isolation, ligatures & crisp diacritic marks) */
+.urdu-brand-name {
+  font-family: 'Amiri', 'Noto Naskh Arabic', serif;
+  direction: rtl;
+  unicode-bidi: isolate;
+  letter-spacing: 0 !important;
+  word-spacing: 0.06em;
+  line-height: 1.45;
+  text-transform: none !important;
+  font-feature-settings: "kern" 1, "liga" 1, "calt" 1, "ccmp" 1, "mark" 1, "mkmk" 1;
+  text-rendering: optimizeLegibility;
+  overflow: visible;
+}
+
+.urdu-brand-name-inline {
+  font-family: 'Amiri', 'Noto Naskh Arabic', serif;
+  display: inline-block;
+  direction: rtl;
+  unicode-bidi: isolate;
+  letter-spacing: 0 !important;
+  word-spacing: 0.08em;
+  line-height: 1.5;
+  text-transform: none !important;
+  vertical-align: middle;
+  font-feature-settings: "kern" 1, "liga" 1, "calt" 1, "ccmp" 1, "mark" 1, "mkmk" 1;
+  text-rendering: optimizeLegibility;
+}
+
+/* Dedicated styling for Header & Sidebar Brand to guarantee crisp calligraphic diacritics */
+.header-brand-urdu-title {
+  font-family: 'Amiri', 'Noto Naskh Arabic', serif;
+  direction: rtl;
+  unicode-bidi: isolate;
+  letter-spacing: 0 !important;
+  word-spacing: 0.08em;
+  line-height: 1.5;
+  padding-top: 0.125rem;
+  padding-bottom: 0.125rem;
+  display: block;
+  overflow: visible;
+  text-transform: none !important;
+  font-feature-settings: "kern" 1, "liga" 1, "calt" 1, "ccmp" 1, "mark" 1, "mkmk" 1;
+  text-rendering: optimizeLegibility;
+}
+
+.header-brand-urdu-sub {
+  font-family: 'Noto Nastaliq Urdu', 'Jameel Noori Nastaleeq', 'Al Qalam Taj Nastaleeq', serif;
+  direction: rtl;
+  unicode-bidi: isolate;
+  letter-spacing: 0 !important;
+  word-spacing: 0.1em;
+  line-height: 1.95;
+  display: block;
+  text-transform: none !important;
+  font-feature-settings: "kern" 1, "liga" 1, "calt" 1, "ccmp" 1, "mark" 1, "mkmk" 1;
+  text-rendering: optimizeLegibility;
+}
+
+@media print {
+  .no-print,
+  header,
+  footer,
+  nav {
+    display: none !important;
+  }
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+  .print-receipt {
+    box-shadow: none !important;
+    border: 1px solid #94a3b8 !important;
+  }
+}

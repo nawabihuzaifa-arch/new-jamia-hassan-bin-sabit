@@ -1,0 +1,6 @@
+{
+  "name": "Jamiya Hassan Bin Sabit",
+  "description": "Complete trilingual (English, Hindi, Urdu) Islamic Madrasa website and management system for جامعہ حسّان بن ثابتؓ (JAMIA HASSAN BIN SABIT) with online/offline classes, admissions, Finance Department, and separate fees, zakat, and imdad portals.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
