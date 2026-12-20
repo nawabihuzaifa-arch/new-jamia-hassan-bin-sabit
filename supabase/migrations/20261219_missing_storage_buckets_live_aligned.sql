@@ -129,6 +129,12 @@ ON CONFLICT (id) DO UPDATE SET
 -- SECTION 3: PAID QR CODES (public read, President/Accountant write)
 -- ####################################################################
 
+-- Also drop old permissive finance QR policy names if they exist on live
+DROP POLICY IF EXISTS "finance_qr_public_read" ON storage.objects;
+DROP POLICY IF EXISTS "finance_qr_authorized_insert" ON storage.objects;
+DROP POLICY IF EXISTS "finance_qr_authorized_update" ON storage.objects;
+DROP POLICY IF EXISTS "finance_qr_authorized_delete" ON storage.objects;
+
 DROP POLICY IF EXISTS "payment_qr_public_read" ON storage.objects;
 DROP POLICY IF EXISTS "payment_qr_authorized_insert" ON storage.objects;
 DROP POLICY IF EXISTS "payment_qr_authorized_update" ON storage.objects;
@@ -145,7 +151,10 @@ CREATE POLICY "payment_qr_authorized_insert"
   WITH CHECK (
     bucket_id = 'payment-qr-codes'
     AND (storage.foldername(name))[1] = 'qr_codes'
-    AND public.has_active_role(ARRAY['president', 'accountant'])
+    AND (
+      public.has_active_role(ARRAY['president'])
+      OR public.is_finance_accountant_with('can_manage_payment_settings')
+    )
   );
 
 CREATE POLICY "payment_qr_authorized_update"
@@ -153,11 +162,17 @@ CREATE POLICY "payment_qr_authorized_update"
   TO authenticated
   USING (
     bucket_id = 'payment-qr-codes'
-    AND public.has_active_role(ARRAY['president', 'accountant'])
+    AND (
+      public.has_active_role(ARRAY['president'])
+      OR public.is_finance_accountant_with('can_manage_payment_settings')
+    )
   )
   WITH CHECK (
     bucket_id = 'payment-qr-codes'
-    AND public.has_active_role(ARRAY['president', 'accountant'])
+    AND (
+      public.has_active_role(ARRAY['president'])
+      OR public.is_finance_accountant_with('can_manage_payment_settings')
+    )
   );
 
 CREATE POLICY "payment_qr_authorized_delete"
@@ -165,7 +180,10 @@ CREATE POLICY "payment_qr_authorized_delete"
   TO authenticated
   USING (
     bucket_id = 'payment-qr-codes'
-    AND public.has_active_role(ARRAY['president', 'accountant'])
+    AND (
+      public.has_active_role(ARRAY['president'])
+      OR public.is_finance_accountant_with('can_manage_payment_settings')
+    )
   );
 
 -- ####################################################################
