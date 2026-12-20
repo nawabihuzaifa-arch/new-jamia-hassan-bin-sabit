@@ -1371,17 +1371,19 @@ export const supabaseDataService = {
         meeting_link: undefined
       }));
     }
+    const demoFallback = isDemoPreviewSession();
     try {
       // Query sanitized columns only — never select meeting_link for public consumption
       const { data, error } = await supabase
         .from('classes')
         .select('id, course_id, course_name, course_name_urdu, group_name, teacher_name, teacher_name_urdu, class_type, room_location, schedule_days, start_time, end_time, status');
 
-      if (error || !data || data.length === 0) {
-        return INITIAL_CLASSES.map(cls => ({
-          ...cls,
-          meeting_link: undefined
-        }));
+      if (error) {
+        console.error('[getPublicTimetable] cloud read failed:', error.message);
+        return demoFallback ? INITIAL_CLASSES.map(cls => ({ ...cls, meeting_link: undefined })) : [];
+      }
+      if (!data || data.length === 0) {
+        return demoFallback ? INITIAL_CLASSES.map(cls => ({ ...cls, meeting_link: undefined })) : [];
       }
 
       const dayNames = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
@@ -1420,25 +1422,28 @@ export const supabaseDataService = {
           room_number: item.room_location || fallback?.room_number
         };
       });
-    } catch {
-      return INITIAL_CLASSES.map(cls => ({
-        ...cls,
-        meeting_link: undefined
-      }));
+    } catch (err: any) {
+      console.error('[getPublicTimetable] cloud read error:', err?.message || err);
+      return demoFallback ? INITIAL_CLASSES.map(cls => ({ ...cls, meeting_link: undefined })) : [];
     }
   },
 
   // AUTHENTICATED CLASSES (with access control)
   async getClasses(): Promise<ClassItem[]> {
     if (!isSupabaseConfigured() || !supabase) return [...demoClasses];
+    const demoMode = isDemoPreviewSession();
     try {
       // Query explicit permitted columns only (meeting_link is revoked from table SELECT and resolved strictly via RPC)
       const { data, error } = await supabase
         .from('classes')
         .select('id, course_id, course_name, course_name_urdu, group_name, teacher_id, teacher_name, teacher_name_urdu, class_type, room_location, date, start_time, end_time, schedule_days, status, created_at, updated_at');
 
-      if (error || !data || data.length === 0) {
-        return [...demoClasses];
+      if (error) {
+        console.error('[getClasses] cloud read failed:', error.message);
+        return demoMode ? [...demoClasses] : [];
+      }
+      if (!data || data.length === 0) {
+        return demoMode ? [...demoClasses] : [];
       }
 
       const dayNames = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
@@ -1485,12 +1490,17 @@ export const supabaseDataService = {
         };
       });
 
-      // Merge newly created custom local classes that may not exist in remote DB yet
+      if (!demoMode) {
+        return remoteList;
+      }
+
+      // Demo preview only: merge custom local classes not yet in remote DB
       const remoteIds = new Set(remoteList.map(r => r.id));
       const customLocalClasses = demoClasses.filter(c => !remoteIds.has(c.id));
       return [...customLocalClasses, ...remoteList];
-    } catch {
-      return [...demoClasses];
+    } catch (err: any) {
+      console.error('[getClasses] cloud read error:', err?.message || err);
+      return demoMode ? [...demoClasses] : [];
     }
   },
 
@@ -1843,8 +1853,9 @@ export const supabaseDataService = {
   // ADMISSIONS FETCH
   async getAdmissions(): Promise<AdmissionApplication[]> {
     let remoteAdmissions: AdmissionApplication[] = [];
+    const demoMode = isDemoPreviewSession() || !isSupabaseConfigured() || !supabase;
 
-    if (isSupabaseConfigured() && supabase) {
+    if (!demoMode && supabase) {
       try {
         const { data, error } = await supabase
           .from('admissions')
@@ -1873,12 +1884,18 @@ export const supabaseDataService = {
             };
           });
         }
-      } catch (err) {
-        console.warn('[getAdmissions remote query warn]:', err);
+      } catch (err: any) {
+        console.error('[getAdmissions] cloud read error:', err?.message || err);
+        return [];
       }
+
+      // Live mode: never mix demo or cached local admissions into production list
+      return remoteAdmissions.sort(
+        (a, b) => new Date(b.applied_at).getTime() - new Date(a.applied_at).getTime()
+      );
     }
 
-    // Merge baseline fallbacks, local submissions, and remote records
+    // Demo preview / offline only: merge baseline fallbacks, local submissions, and remote records
     const combinedMap = new Map<string, AdmissionApplication>();
     for (const fb of this.getAdmissionsFallbacks()) {
       combinedMap.set(fb.id, fb);
@@ -2093,30 +2110,36 @@ export const supabaseDataService = {
       phone: canSeeContactPII ? t.phone : ''
     });
 
-    if (isSupabaseConfigured() && supabase) {
+    if (isSupabaseConfigured() && supabase && !isDemoPreviewSession()) {
       try {
         // Explicitly query verified public directory fields only — strictly omit profile_id, employee_code, and non-existent teachers.is_active
         const { data, error } = await supabase
           .from('teachers')
           .select('id, name, name_urdu, qualification, qualification_urdu, specialization, is_online_teacher, is_offline_teacher, is_alima_teacher, avatar_url');
-        if (!error && data && data.length > 0) {
-          const remoteMap = new Map(data.map((r: any) => [r.id, r]));
-          return demoTeachers.map(t => {
-            const rem = remoteMap.get(t.id);
-            const merged = rem
-              ? {
-                  ...t,
-                  name: rem.name || t.name,
-                  name_ur: rem.name_urdu || t.name_ur,
-                  specialization: rem.specialization || t.specialization,
-                  is_alima_teacher: rem.is_alima_teacher ?? t.is_alima_teacher
-                }
-              : t;
-            return sanitizeTeacherRow(merged);
-          });
+        if (error) {
+          console.error('[getTeachers] cloud read failed:', error.message);
+          return [];
         }
-      } catch (err) {
-        console.warn('[getTeachers remote query warn]:', err);
+        // Live mode: return database teachers only, do not pad with demo faculty
+        return (data || []).map((r: any) => sanitizeTeacherRow({
+          id: r.id,
+          profile_id: '',
+          employee_id: '',
+          name: r.name || 'Teacher',
+          name_ur: r.name_urdu || r.name || '',
+          specialization: r.specialization || '',
+          specialization_ur: r.specialization || '',
+          is_alima_teacher: Boolean(r.is_alima_teacher),
+          is_active: true,
+          avatar_url: r.avatar_url || undefined,
+          phone: '',
+          email: '',
+          qualification: r.qualification || '',
+          qualification_ur: r.qualification_urdu || r.qualification || ''
+        } as Teacher));
+      } catch (err: any) {
+        console.error('[getTeachers] cloud read error:', err?.message || err);
+        return [];
       }
     }
     return demoTeachers.map(sanitizeTeacherRow);
@@ -3310,6 +3333,10 @@ export const supabaseDataService = {
           .from('imdad_applications')
           .select('*')
           .order('applied_at', { ascending: false });
+        if (error) {
+          console.error('[Imdad] Cloud read failed:', error.message);
+          return [];
+        }
         if (!error && Array.isArray(data)) {
           const synced = data.map((row: any) => ({ ...row, cloud_synced: true }));
           if (synced.length > 0) {
@@ -3318,8 +3345,9 @@ export const supabaseDataService = {
           }
           return applyMask(synced);
         }
-      } catch (err) {
-        console.warn('[Imdad] Cloud read failed; returning cached records:', err);
+      } catch (err: any) {
+        console.error('[Imdad] Cloud read failed:', err?.message || err);
+        return [];
       }
     }
     return applyMask(demoImdadApplications);
@@ -3896,10 +3924,12 @@ export const supabaseDataService = {
           return merged.map(c => ({ ...c }));
         }
         if (error) {
-          console.warn('[Finance] Cloud QR config read failed:', error.message);
+          console.error('[Finance] Cloud QR config read failed:', error.message);
+          return [];
         }
-      } catch (err) {
-        console.warn('[Finance] Cloud QR config read exception:', err);
+      } catch (err: any) {
+        console.error('[Finance] Cloud QR config read exception:', err?.message || err);
+        return [];
       }
     }
     return demoQRConfigs.map(c => ({ ...c, account_type: normalizeAccountType(c.account_type) }));
@@ -4296,10 +4326,12 @@ export const supabaseDataService = {
           return synced;
         }
         if (error) {
-          console.warn('[Finance] Cloud payment records read failed:', error.message);
+          console.error('[Finance] Cloud payment records read failed:', error.message);
+          return [];
         }
-      } catch (err) {
-        console.warn('[Finance] Cloud payment records read exception:', err);
+      } catch (err: any) {
+        console.error('[Finance] Cloud payment records read exception:', err?.message || err);
+        return [];
       }
     }
 
@@ -4768,10 +4800,12 @@ export const supabaseDataService = {
           return synced;
         }
         if (error) {
-          console.warn('[Finance] Cloud fee invoices read failed:', error.message);
+          console.error('[Finance] Cloud fee invoices read failed:', error.message);
+          return [];
         }
-      } catch (err) {
-        console.warn('[Finance] Cloud fee invoices read exception:', err);
+      } catch (err: any) {
+        console.error('[Finance] Cloud fee invoices read exception:', err?.message || err);
+        return [];
       }
     }
     return demoFeeInvoices.map(f => ({ ...f }));
@@ -4897,10 +4931,12 @@ export const supabaseDataService = {
           return synced;
         }
         if (error) {
-          console.warn('[Finance] Cloud ledger read failed:', error.message);
+          console.error('[Finance] Cloud ledger read failed:', error.message);
+          return [];
         }
-      } catch (err) {
-        console.warn('[Finance] Cloud ledger read exception:', err);
+      } catch (err: any) {
+        console.error('[Finance] Cloud ledger read exception:', err?.message || err);
+        return [];
       }
     }
     return demoLedgerEntries
@@ -5473,6 +5509,10 @@ export const supabaseDataService = {
           .from('payment_audit_logs')
           .select('*')
           .order('timestamp', { ascending: false });
+        if (error) {
+          console.error('[Finance] Cloud audit log read failed:', error.message);
+          return [];
+        }
         if (!error && Array.isArray(data)) {
           const synced = data.map((l: any) => ({ ...l, cloud_synced: true }));
           if (synced.length > 0) {
@@ -5481,8 +5521,9 @@ export const supabaseDataService = {
           }
           return synced;
         }
-      } catch (err) {
-        console.warn('[Finance] Cloud audit log read failed:', err);
+      } catch (err: any) {
+        console.error('[Finance] Cloud audit log read failed:', err?.message || err);
+        return [];
       }
     }
     return demoPaymentAuditLogs.map(l => ({ ...l }));
