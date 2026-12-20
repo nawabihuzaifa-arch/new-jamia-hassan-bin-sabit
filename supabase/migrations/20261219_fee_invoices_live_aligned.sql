@@ -71,6 +71,22 @@ CREATE POLICY "fee_invoices_finance_update"
     public.has_active_role(ARRAY['president', 'accountant'])
   );
 
+-- Student can read only their own fee invoices (matched by profile_id -> reg no or student id)
+CREATE POLICY "fee_invoices_student_read"
+  ON public.fee_invoices FOR SELECT
+  TO authenticated
+  USING (
+    EXISTS (
+      SELECT 1
+      FROM public.students s
+      WHERE s.profile_id = auth.uid()
+        AND (
+          upper(btrim(s.id::text)) = upper(btrim(fee_invoices.student_reg))
+          OR s.id::text = fee_invoices.student_id
+        )
+    )
+  );
+
 CREATE POLICY "fee_invoices_president_delete"
   ON public.fee_invoices FOR DELETE
   TO authenticated

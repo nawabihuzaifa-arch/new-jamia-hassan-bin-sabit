@@ -50,6 +50,44 @@ CREATE TABLE IF NOT EXISTS public.qr_payment_configs (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now())
 );
 
+-- Accountant permission helper (reads live accountant_permissions row)
+CREATE OR REPLACE FUNCTION public.is_finance_accountant_with(p_permission TEXT)
+RETURNS BOOLEAN
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = pg_catalog, public, auth
+AS $$
+  SELECT EXISTS (
+    SELECT 1
+    FROM public.profiles p
+    JOIN public.accountant_permissions ap ON true
+    WHERE p.id = auth.uid()
+      AND p.is_active = true
+      AND lower(trim(p.role::text)) = 'accountant'
+      AND CASE p_permission
+        WHEN 'can_view_submissions' THEN ap.can_view_submissions
+        WHEN 'can_verify_payments' THEN ap.can_verify_payments
+        WHEN 'can_reject_payments' THEN ap.can_reject_payments
+        WHEN 'can_manage_fees' THEN ap.can_manage_fees
+        WHEN 'can_generate_receipts' THEN ap.can_generate_receipts
+        WHEN 'can_view_reports' THEN ap.can_view_reports
+        WHEN 'can_view_income_expense' THEN ap.can_view_income_expense
+        WHEN 'can_manage_payment_settings' THEN ap.can_manage_payment_settings
+        WHEN 'can_register_imdad_applications' THEN ap.can_register_imdad_applications
+        WHEN 'can_record_approved_disbursements' THEN ap.can_record_approved_disbursements
+        WHEN 'can_manage_policies' THEN ap.can_manage_policies
+        ELSE false
+      END
+    ORDER BY ap.updated_at DESC
+    LIMIT 1
+  );
+$$;
+
+REVOKE ALL ON FUNCTION public.is_finance_accountant_with(TEXT) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.is_finance_accountant_with(TEXT) FROM anon;
+GRANT EXECUTE ON FUNCTION public.is_finance_accountant_with(TEXT) TO authenticated;
+
 REVOKE ALL ON TABLE public.qr_payment_configs FROM PUBLIC;
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.qr_payment_configs TO authenticated;
 GRANT SELECT ON TABLE public.qr_payment_configs TO anon;
@@ -79,17 +117,20 @@ CREATE POLICY "qr_configs_finance_insert"
   ON public.qr_payment_configs FOR INSERT
   TO authenticated
   WITH CHECK (
-    public.has_active_role(ARRAY['president', 'accountant'])
+    public.has_active_role(ARRAY['president'])
+    OR public.is_finance_accountant_with('can_manage_payment_settings')
   );
 
 CREATE POLICY "qr_configs_finance_update"
   ON public.qr_payment_configs FOR UPDATE
   TO authenticated
   USING (
-    public.has_active_role(ARRAY['president', 'accountant'])
+    public.has_active_role(ARRAY['president'])
+    OR public.is_finance_accountant_with('can_manage_payment_settings')
   )
   WITH CHECK (
-    public.has_active_role(ARRAY['president', 'accountant'])
+    public.has_active_role(ARRAY['president'])
+    OR public.is_finance_accountant_with('can_manage_payment_settings')
   );
 
 CREATE POLICY "qr_configs_president_delete"
