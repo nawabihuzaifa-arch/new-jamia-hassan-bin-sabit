@@ -60,8 +60,8 @@ export const NazimDashboard: React.FC = () => {
       const roleVal = profile?.role || 'nazim_e_taleemaat';
       const readOpts = { throwOnError: true };
       const [perms, l, a, c] = await Promise.all([
-        supabaseDataService.getNazimPermissions(),
-        supabaseDataService.getTeacherLogs(undefined, roleVal, profile?.id),
+        supabaseDataService.getNazimPermissions(readOpts),
+        supabaseDataService.getTeacherLogs(undefined, roleVal, profile?.id, readOpts),
         supabaseDataService.getAdmissions(readOpts),
         supabaseDataService.getClasses(readOpts)
       ]);
@@ -70,7 +70,7 @@ export const NazimDashboard: React.FC = () => {
       setAdmissions(a);
       if (c.length > 0) setClassesList(c);
       if (perms.can_manage_prayer_announcements) {
-        const anns = await supabaseDataService.getPrayerAnnouncements(true, roleVal);
+        const anns = await supabaseDataService.getPrayerAnnouncements(true, roleVal, readOpts);
         setAnnouncements(anns);
       }
     } catch (err: any) {
@@ -87,13 +87,17 @@ export const NazimDashboard: React.FC = () => {
 
   const handleRefreshLogs = async () => {
     setRefreshingLogs(true);
+    setReadError(null);
     try {
       const latestLogs = await supabaseDataService.getTeacherLogs(
         undefined,
         profile?.role || 'nazim_e_taleemaat',
-        profile?.id
+        profile?.id,
+        { throwOnError: true }
       );
       setLogs(latestLogs);
+    } catch (err: any) {
+      setReadError(err?.message || 'Teacher logs load failed.');
     } finally {
       setRefreshingLogs(false);
     }

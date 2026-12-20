@@ -2981,7 +2981,8 @@ export const supabaseDataService = {
   async getTeacherLogs(
     teacherId?: string,
     callerRole?: string,
-    callerUserId?: string
+    callerUserId?: string,
+    options?: CloudReadOptions
   ): Promise<TeacherClassLog[]> {
     const normalizedRole = (callerRole || '').trim().toLowerCase();
 
@@ -3037,7 +3038,11 @@ export const supabaseDataService = {
           query = query.eq('teacher_id', effectiveTeacherFilter);
         }
         const { data, error } = await query;
-        if (!error && Array.isArray(data) && data.length > 0) {
+        if (error) {
+          handleCloudReadError('getTeacherLogs', error, options);
+          return [];
+        }
+        if (Array.isArray(data)) {
           const remoteLogs: TeacherClassLog[] = data.map((row: any) => {
             const unpacked = unpackTeacherLogNotes(row.notes);
             const cls = demoClasses.find(c => c.id === row.class_id);
@@ -3060,12 +3065,13 @@ export const supabaseDataService = {
               cloud_synced: true
             };
           });
-          const remoteIds = new Set(remoteLogs.map(r => r.id));
-          const unsyncedLocal = demoTeacherLogs.filter(l => !remoteIds.has(l.id));
-          return filterAndSort([...remoteLogs, ...unsyncedLocal]);
+          // Live mode: return database logs only, never mix demo cached logs
+          return filterAndSort(remoteLogs);
         }
-      } catch (err) {
-        console.warn('[getTeacherLogs] Cloud read warn:', err);
+      } catch (err: any) {
+        if (err instanceof Error && err.message.startsWith('getTeacherLogs cloud read failed:')) throw err;
+        handleCloudReadError('getTeacherLogs', err, options);
+        return [];
       }
     }
 
@@ -8564,8 +8570,35 @@ export const supabaseDataService = {
   // COMPLETE STUDENTS DIRECTORY & STATUS MANAGEMENT (MAX 5,000 CAPACITY)
   // ====================================================================
 
-  async getStudents(): Promise<Student[]> {
-    return [...demoStudents];
+  async getStudents(options?: CloudReadOptions): Promise<Student[]> {
+    if (isDemoPreviewSession() || !isSupabaseConfigured() || !supabase) {
+      return [...demoStudents];
+    }
+    try {
+      // Live students schema: no assigned_class_id / student_registration_no / guardian columns
+      const { data, error } = await supabase
+        .from('students')
+        .select('id, profile_id, name, father_name, address, course_id, status, is_alima, assigned_teacher_id, created_at, updated_at');
+      if (error) {
+        handleCloudReadError('getStudents', error, options);
+        return [];
+      }
+      return (data || []).map((row: any) => ({
+        id: row.id,
+        profile_id: row.profile_id || row.id,
+        student_registration_no: row.id,
+        name: row.name || '',
+        father_name: row.father_name || '',
+        course_id: row.course_id || '',
+        status: row.status || 'active',
+        is_alima: Boolean(row.is_alima),
+        enrollment_date: row.created_at || ''
+      } as Student));
+    } catch (err: any) {
+      if (err instanceof Error && err.message.startsWith('getStudents cloud read failed:')) throw err;
+      handleCloudReadError('getStudents', err, options);
+      return [];
+    }
   },
 
   async updateStudentStatus(
@@ -10386,12 +10419,12 @@ export const supabaseDataService = {
     return { success: true, settings: { ...next, adjustments: { ...next.adjustments } } };
   },
 
-  async getPrayerAnnouncements(includeAll = false, callerRole?: string): Promise<PrayerAnnouncement[]> {
+  async getPrayerAnnouncements(includeAll = false, callerRole?: string, options?: CloudReadOptions): Promise<PrayerAnnouncement[]> {
     const norm = (callerRole || '').trim().toLowerCase();
     const canInspectDrafts =
       norm === 'president' || (norm === 'nazim_e_taleemaat' && demoNazimPermissions.can_manage_prayer_announcements);
 
-    if (!isDemoPreviewSession() && isSupabaseConfigured() && supabase && !(globalThis as any).__jhPrayerAnnMissing) {
+    if (!isDemoPreviewSession() && isSupabaseConfigured() && supabase) {
       try {
         const { data, error } = await supabase
           .from('prayer_announcements')
@@ -10399,18 +10432,22 @@ export const supabaseDataService = {
           .order('scheduled_date', { ascending: false });
         if (error) {
           if (isMissingTableOrRpcError(error)) {
+            // Table not deployed on live yet: use demo fallback, do not show a read-error banner
             (globalThis as any).__jhPrayerAnnMissing = true;
+          } else {
+            handleCloudReadError('getPrayerAnnouncements', error, options);
+            return [];
           }
-        } else if (Array.isArray(data) && data.length > 0) {
-          const remote: PrayerAnnouncement[] = data.map((row: any) => ({ ...row, cloud_synced: true }));
-          const byId = new Map(remote.map(r => [r.id, r]));
-          const combined = [...remote, ...demoPrayerAnnouncements.filter(a => !byId.has(a.id))];
+        } else {
+          const remote: PrayerAnnouncement[] = (data || []).map((row: any) => ({ ...row, cloud_synced: true }));
           return includeAll && canInspectDrafts
-            ? combined
-            : combined.filter(a => a.is_active && (a.status === 'published' || a.status === 'scheduled'));
+            ? remote
+            : remote.filter(a => a.is_active && (a.status === 'published' || a.status === 'scheduled'));
         }
-      } catch (err) {
-        console.warn('[Prayer] Cloud announcements read warn:', err);
+      } catch (err: any) {
+        if (err instanceof Error && err.message.startsWith('getPrayerAnnouncements cloud read failed:')) throw err;
+        handleCloudReadError('getPrayerAnnouncements', err, options);
+        return [];
       }
     }
 
@@ -11071,20 +11108,27 @@ export const supabaseDataService = {
   // PRESIDENT-CONTROLLED NAZIM PERMISSIONS & COMPLETE STAFF GOVERNANCE
   // ====================================================================
 
-  async getNazimPermissions(): Promise<NazimPermissionConfig> {
-    if (!isDemoPreviewSession() && isSupabaseConfigured() && supabase && !(globalThis as any).__jhNazimPermsMissing) {
+  async getNazimPermissions(options?: CloudReadOptions): Promise<NazimPermissionConfig> {
+    if (!isDemoPreviewSession() && isSupabaseConfigured() && supabase) {
       try {
         const { data, error } = await supabase.from('nazim_permissions').select('*').limit(1).maybeSingle();
         if (error) {
           if (isMissingTableOrRpcError(error)) {
+            // Table not deployed on live yet: use default permissions, not a read failure
             (globalThis as any).__jhNazimPermsMissing = true;
+            return { ...demoNazimPermissions };
           }
-        } else if (data) {
+          handleCloudReadError('getNazimPermissions', error, options);
+          return { ...demoNazimPermissions };
+        }
+        if (data) {
           demoNazimPermissions = { ...DEFAULT_NAZIM_PERMISSIONS, ...data, cloud_synced: true };
           return { ...demoNazimPermissions };
         }
-      } catch (err) {
-        console.warn('[Governance] Nazim permissions cloud read warn:', err);
+      } catch (err: any) {
+        if (err instanceof Error && err.message.startsWith('getNazimPermissions cloud read failed:')) throw err;
+        handleCloudReadError('getNazimPermissions', err, options);
+        return { ...demoNazimPermissions };
       }
     }
     return { ...demoNazimPermissions };
@@ -11146,7 +11190,7 @@ export const supabaseDataService = {
     return { success: true, permissions: { ...next } };
   },
 
-  async getStaffDirectory(actorRole: string): Promise<{
+  async getStaffDirectory(actorRole: string, options?: CloudReadOptions): Promise<{
     authorized: boolean;
     teachers: Teacher[];
     nazimStaff: NazimStaffMember[];
@@ -11160,11 +11204,74 @@ export const supabaseDataService = {
     if (!auth.authorized) {
       return { authorized: false, teachers: [], nazimStaff: [], error: auth.error };
     }
-    return {
-      authorized: true,
-      teachers: demoTeachers.map(t => ({ ...t })),
-      nazimStaff: demoNazimStaff.map(n => ({ ...n }))
-    };
+    if (isDemoPreviewSession() || !isSupabaseConfigured() || !supabase) {
+      return {
+        authorized: true,
+        teachers: demoTeachers.map(t => ({ ...t })),
+        nazimStaff: demoNazimStaff.map(n => ({ ...n }))
+      };
+    }
+    try {
+      // Live schema safe columns: teachers has employee_code (not employee_id), no is_active/account_status
+      const [teachersRes, nazimRes] = await Promise.all([
+        supabase
+          .from('teachers')
+          .select('id, profile_id, employee_code, name, name_urdu, qualification, qualification_urdu, specialization, is_online_teacher, is_offline_teacher, is_alima_teacher, avatar_url, created_at, updated_at'),
+        supabase
+          .from('profiles')
+          .select('id, full_name, role, phone, is_active, created_at, updated_at')
+          .eq('role', 'nazim_e_taleemaat')
+      ]);
+      if (teachersRes.error) {
+        handleCloudReadError('getStaffDirectory', teachersRes.error, options);
+        return { authorized: true, teachers: [], nazimStaff: [] };
+      }
+      if (nazimRes.error) {
+        handleCloudReadError('getStaffDirectory', nazimRes.error, options);
+        return { authorized: true, teachers: [], nazimStaff: [] };
+      }
+      const teachers: Teacher[] = (teachersRes.data || []).map((row: any) => ({
+        id: row.id,
+        profile_id: row.profile_id || '',
+        employee_id: row.employee_code || '',
+        name: row.name || 'Teacher',
+        name_hi: row.name || '',
+        name_ur: row.name_urdu || row.name || '',
+        qualification: row.qualification || '',
+        qualification_ur: row.qualification_urdu || row.qualification || '',
+        specialization: row.specialization || '',
+        specialization_ur: row.specialization || '',
+        is_alima_teacher: Boolean(row.is_alima_teacher),
+        is_active: true,
+        account_status: 'active',
+        teaching_mode: row.is_online_teacher && row.is_offline_teacher ? 'both' : row.is_online_teacher ? 'online' : row.is_offline_teacher ? 'offline' : undefined,
+        email: '',
+        phone: '',
+        avatar_url: row.avatar_url || undefined
+      } as Teacher));
+      const nazimStaff: NazimStaffMember[] = (nazimRes.data || []).map((row: any) => ({
+        id: row.id,
+        profile_id: row.id,
+        employee_id: '',
+        name: row.full_name || 'Nazim-e-Taleemaat',
+        name_hi: row.full_name || '',
+        name_ur: row.full_name ||'',
+        email: '',
+        phone: row.phone || '',
+        specialization: 'Nazim-e-Taleemaat (Academic Dean)',
+        specialization_ur: 'ناظمِ تعلیمات',
+        staff_role: 'nazim_e_taleemaat',
+        is_active: row.is_active !== false,
+        account_status: row.is_active === false ? 'suspended' : 'active',
+        appointed_by: 'President',
+        appointed_at: row.created_at || ''
+      }));
+      return { authorized: true, teachers, nazimStaff };
+    } catch (err: any) {
+      if (err instanceof Error && err.message.startsWith('getStaffDirectory cloud read failed:')) throw err;
+      handleCloudReadError('getStaffDirectory', err, options);
+      return { authorized: true, teachers: [], nazimStaff: [] };
+    }
   },
 
   async appointStaffMember(
@@ -11624,7 +11731,7 @@ export const supabaseDataService = {
     };
   },
 
-  async getStaffAuditLogs(actorRole: string): Promise<{ authorized: boolean; logs: StaffAuditLog[]; error?: string }> {
+  async getStaffAuditLogs(actorRole: string, options?: CloudReadOptions): Promise<{ authorized: boolean; logs: StaffAuditLog[]; error?: string }> {
     const auth = await authorizeAcademicOrAdminAction({
       actorRole,
       allowedRoles: ['president'],
@@ -11633,10 +11740,35 @@ export const supabaseDataService = {
     if (!auth.authorized) {
       return { authorized: false, logs: [], error: auth.error };
     }
-    return {
-      authorized: true,
-      logs: demoStaffAuditLogs.map(l => ({ ...l }))
-    };
+    if (isDemoPreviewSession() || !isSupabaseConfigured() || !supabase) {
+      return {
+        authorized: true,
+        logs: demoStaffAuditLogs.map(l => ({ ...l }))
+      };
+    }
+    try {
+      const { data, error } = await supabase
+        .from('staff_audit_logs')
+        .select('*')
+        .order('timestamp', { ascending: false });
+      if (error) {
+        if (isMissingTableOrRpcError(error)) {
+          // Table is not deployed on live yet: show empty audit log, not a read failure
+          (globalThis as any).__jhStaffAuditLogsMissing = true;
+          return { authorized: true, logs: [] };
+        }
+        handleCloudReadError('getStaffAuditLogs', error, options);
+        return { authorized: true, logs: [] };
+      }
+      return {
+        authorized: true,
+        logs: (data || []).map((row: any) => ({ ...row, cloud_synced: true })) as StaffAuditLog[]
+      };
+    } catch (err: any) {
+      if (err instanceof Error && err.message.startsWith('getStaffAuditLogs cloud read failed:')) throw err;
+      handleCloudReadError('getStaffAuditLogs', err, options);
+      return { authorized: true, logs: [] };
+    }
   }
 };
 

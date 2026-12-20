@@ -86,7 +86,8 @@ export const TeacherDashboard: React.FC = () => {
         const logsList = await supabaseDataService.getTeacherLogs(
           effectiveTeacherId,
           profile?.role || 'teacher',
-          effectiveTeacherId
+          effectiveTeacherId,
+          readOpts
         );
         if (!active) return;
 
@@ -263,12 +264,18 @@ export const TeacherDashboard: React.FC = () => {
     if (res.success) {
       setLogSaved(true);
       setLogForm({ topic_covered: '', duration_minutes: 90, notes: '' });
-      const refreshedLogs = await supabaseDataService.getTeacherLogs(
-        effectiveTid,
-        profile?.role || 'teacher',
-        effectiveTid
-      );
-      setSubmittedLogs(refreshedLogs);
+      try {
+        const refreshedLogs = await supabaseDataService.getTeacherLogs(
+          effectiveTid,
+          profile?.role || 'teacher',
+          effectiveTid,
+          { throwOnError: true }
+        );
+        setSubmittedLogs(refreshedLogs);
+        setReadError(null);
+      } catch (err: any) {
+        setReadError(err?.message || 'Teacher logs load failed.');
+      }
       setTimeout(() => setLogSaved(false), 3000);
     } else {
       setErrorMessage(res.error || pickText('Failed to record lecture log.', 'लेक्चर लॉग दर्ज करने में विफल।', 'تدریسی لاگ محفوظ نہ ہو سکا۔'));

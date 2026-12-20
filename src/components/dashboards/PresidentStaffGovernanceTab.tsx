@@ -79,11 +79,12 @@ export const PresidentStaffGovernanceTab: React.FC = () => {
     setReadLoading(true);
     setReadError(null);
     try {
+      const readOpts = { throwOnError: true };
       const [dir, perms, cls, logsRes] = await Promise.all([
-        supabaseDataService.getStaffDirectory(actorRole),
-        supabaseDataService.getNazimPermissions(),
-        supabaseDataService.getClasses({ throwOnError: true }),
-        supabaseDataService.getStaffAuditLogs(actorRole)
+        supabaseDataService.getStaffDirectory(actorRole, readOpts),
+        supabaseDataService.getNazimPermissions(readOpts),
+        supabaseDataService.getClasses(readOpts),
+        supabaseDataService.getStaffAuditLogs(actorRole, readOpts)
       ]);
       if (dir.authorized) {
         setTeachers(dir.teachers);

@@ -116,6 +116,8 @@ export const AttendancePortalView: React.FC<AttendancePortalViewProps> = ({
   const [enrolledStudents, setEnrolledStudents] = useState<(ClassEnrollment & { student?: Student })[]>([]);
   const [isLoadingRoster, setIsLoadingRoster] = useState(false);
   const [rosterSource, setRosterSource] = useState<'live_db' | 'demo_registry'>('demo_registry');
+  const [rosterError, setRosterError] = useState<string | null>(null);
+  const [rosterRetryKey, setRosterRetryKey] = useState(0);
 
   // Attendance status mapping for session
   const [roster, setRoster] = useState<{ [studentId: string]: 'present' | 'absent' | 'leave' }>({});
@@ -168,13 +170,17 @@ export const AttendancePortalView: React.FC<AttendancePortalViewProps> = ({
     async function loadEnrolledStudents() {
       if (!selectedClassId) return;
       setIsLoadingRoster(true);
+      setRosterError(null);
       try {
         const res = await supabaseDataService.getClassEnrollments(selectedClassId);
         if (!isCurrent) return;
+        if (res.error) {
+          setRosterError(res.error);
+        }
         setEnrolledStudents(res.data);
         setRosterSource(res.isLive ? 'live_db' : 'demo_registry');
       } catch (err: any) {
-        console.warn('Error loading class enrollments:', err);
+        if (isCurrent) setRosterError(err?.message || 'Students roster load failed.');
       } finally {
         if (isCurrent) setIsLoadingRoster(false);
       }
@@ -182,7 +188,7 @@ export const AttendancePortalView: React.FC<AttendancePortalViewProps> = ({
 
     loadEnrolledStudents();
     return () => { isCurrent = false; };
-  }, [selectedClassId]);
+  }, [selectedClassId, rosterRetryKey]);
 
   // Load Attendance Records whenever class, date, or mode changes
   useEffect(() => {
@@ -562,22 +568,22 @@ export const AttendancePortalView: React.FC<AttendancePortalViewProps> = ({
 
   return (
     <div dir={direction} className={`max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8 animate-in fade-in duration-300 ${fontClass}`}>
-      {readError && (
+      {(readError || rosterError) && (
         <div className={`p-4 bg-amber-50 border border-amber-300 text-amber-950 rounded-2xl text-xs sm:text-sm flex flex-wrap items-center justify-between gap-3 shadow-xs ${fontClass}`} role="alert">
           <div className="flex items-center gap-2.5">
             <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0" />
             <div>
-              <div className="font-bold">{pickText('Attendance classes could not be loaded', 'उपस्थिति कक्षाएँ लोड नहीं हो सकीं', 'حاضری کلاسز لوڈ نہیں ہو سکیں')}</div>
-              <div className="text-[11px] opacity-80 break-words">{readError}</div>
+              <div className="font-bold">{pickText('Attendance data could not be loaded', 'उपस्थिति डेटा लोड नहीं हो सका', 'حاضری ڈیٹا لوڈ نہیں ہو سکا')}</div>
+              <div className="text-[11px] opacity-80 break-words">{readError || rosterError}</div>
             </div>
           </div>
           <button
             type="button"
-            onClick={() => fetchClasses()}
-            disabled={classesLoading}
+            onClick={() => { fetchClasses(); setRosterRetryKey(k => k + 1); }}
+            disabled={classesLoading || isLoadingRoster}
             className="px-4 py-2 rounded-xl bg-amber-600 text-white font-bold text-xs hover:bg-amber-700 disabled:opacity-60"
           >
-            {classesLoading ? pickText('Retrying...', 'पुनः प्रयास...', 'دوبارہ کوشش...') : pickText('Retry', 'पुनः प्रयास करें', 'دوبارہ کوشش کریں')}
+            {classesLoading || isLoadingRoster ? pickText('Retrying...', 'पुनः प्रयास...', 'دوبارہ کوشش...') : pickText('Retry', 'पुनः प्रयास करें', 'دوبارہ کوشش کریں')}
           </button>
         </div>
       )}
