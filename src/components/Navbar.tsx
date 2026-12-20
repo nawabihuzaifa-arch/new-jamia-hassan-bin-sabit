@@ -94,7 +94,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             </span>
           </div>
 
-          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3 min-w-0 max-w-full">
             {/* Trilingual Language Switcher (English | हिंदी | اردو) */}
             <LanguageSelector variant="dark" />
 
@@ -104,11 +104,11 @@ export const Navbar: React.FC<NavbarProps> = ({
                 <button
                   type="button"
                   onClick={() => setRoleSwitcherOpen(!roleSwitcherOpen)}
-                  className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-600/30 text-amber-200 hover:bg-amber-600/50 text-xs transition-colors whitespace-nowrap ${fontClass}`}
+                  className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-600/30 text-amber-200 hover:bg-amber-600/50 text-xs transition-colors max-w-full ${fontClass}`}
                   title={pickText('Switch Preview Role', 'रोल बदलें', 'رول تبدیل کریں')}
                 >
                   <ShieldCheck className="w-3.5 h-3.5 text-gold-400 shrink-0" />
-                  <span>
+                  <span className="truncate">
                     {role
                       ? t(`role_${role}`)
                       : pickText('Switch Role', 'रोल चुनें', 'رول تبدیل کریں')}
@@ -165,7 +165,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
       {/* Main Navbar */}
       <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8">
-        <div className="flex items-center justify-between min-h-[5.5rem] py-2 gap-3">
+        <div className="flex flex-wrap items-center justify-between min-h-[4.5rem] py-2 gap-x-3 gap-y-1">
           {/* Logo & Madrasa Identity */}
           <div
             className="flex items-center gap-2.5 sm:gap-3 cursor-pointer group shrink-0 min-w-0 py-1"
@@ -205,7 +205,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           </div>
 
           {/* Desktop Navigation Links — Cleanly Grouped to Prevent Horizontal Overflow */}
-          <nav className={`hidden xl:flex items-center gap-1 2xl:gap-1.5 text-xs 2xl:text-sm font-medium ${fontClass}`}>
+          <nav className={`hidden xl:flex order-3 basis-full flex-wrap items-center justify-center gap-1 2xl:gap-1.5 text-[13px] 2xl:text-sm font-medium border-t border-emerald-900/10 pt-1.5 pb-1 ${fontClass}`}>
             <button
               type="button"
               onClick={() => setCurrentTab('home')}
@@ -461,7 +461,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               <button
                 type="button"
                 onClick={onOpenSidebar}
-                className="flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-950 text-xs font-extrabold transition-all border border-emerald-300 shadow-sm whitespace-nowrap"
+                className="hidden sm:flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-950 text-xs font-extrabold transition-all border border-emerald-300 shadow-sm whitespace-nowrap"
                 title={t('nav_sidebar_menu')}
               >
                 <Menu className="w-4 h-4 text-emerald-800 shrink-0" />

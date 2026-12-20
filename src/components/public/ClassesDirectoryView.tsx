@@ -466,7 +466,7 @@ export const ClassesDirectoryView: React.FC<ClassesDirectoryViewProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-3 w-full md:w-auto">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 min-w-0 max-w-full">
             <span className="text-xs font-bold text-slate-500 whitespace-nowrap flex items-center gap-1">
               <Filter className="w-3.5 h-3.5" />
               {pickText('Filter Course:', 'पाठ्यक्रम चुनें:', 'کورس منتخب کریں:')}
@@ -474,7 +474,7 @@ export const ClassesDirectoryView: React.FC<ClassesDirectoryViewProps> = ({
             <select
               value={selectedCourseFilter}
               onChange={e => setSelectedCourseFilter(e.target.value)}
-              className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-600 w-full sm:w-auto max-w-full min-w-0"
             >
               <option value="all">{pickText('All Courses & Extra Classes', 'सभी पाठ्यक्रम व अतिरिक्त कक्षाएँ', 'تمام کورسز و اضافی کلاسز')}</option>
               {OFFICIAL_COURSES.map(c => (

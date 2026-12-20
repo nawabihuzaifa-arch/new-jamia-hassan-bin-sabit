@@ -41,7 +41,7 @@ const MainContent: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-slate-50 selection:bg-emerald-600 selection:text-white">
+    <div className="min-h-screen flex flex-col bg-slate-50 overflow-x-clip selection:bg-emerald-600 selection:text-white">
       {/* Top Banner Advertisement (Automated & Scheduled) */}
       <AdvertisementBanner 
         placement="top_banner" 

@@ -920,10 +920,10 @@ export const PresidentAdvertisementTab: React.FC<PresidentAdvertisementTabProps>
 
       {/* Primary View Switcher Tabs (Cards vs Monthly Schedule vs Reports) */}
       <div className="flex flex-col sm:flex-row items-center justify-between gap-3 bg-white p-2.5 rounded-2xl border border-slate-200 shadow-sm">
-        <div className="flex items-center gap-1.5 bg-slate-100 p-1 rounded-xl w-full sm:w-auto">
+        <div className="flex flex-wrap items-center gap-1.5 bg-slate-100 p-1 rounded-xl w-full sm:w-auto min-w-0">
           <button
             onClick={() => setCurrentView('cards')}
-            className={`flex-1 sm:flex-none px-4 py-2 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-2 ${
+            className={`flex-1 sm:flex-none px-2.5 sm:px-4 py-2 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-2 min-w-0 whitespace-normal leading-tight ${
               currentView === 'cards' 
                 ? 'bg-emerald-900 text-white shadow' 
                 : 'text-slate-600 hover:text-slate-900'
@@ -935,7 +935,7 @@ export const PresidentAdvertisementTab: React.FC<PresidentAdvertisementTabProps>
 
           <button
             onClick={() => setCurrentView('schedule')}
-            className={`flex-1 sm:flex-none px-4 py-2 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-2 ${
+            className={`flex-1 sm:flex-none px-2.5 sm:px-4 py-2 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-2 min-w-0 whitespace-normal leading-tight ${
               currentView === 'schedule' 
                 ? 'bg-emerald-900 text-white shadow' 
                 : 'text-slate-600 hover:text-slate-900'
@@ -947,7 +947,7 @@ export const PresidentAdvertisementTab: React.FC<PresidentAdvertisementTabProps>
 
           <button
             onClick={() => setCurrentView('reports')}
-            className={`flex-1 sm:flex-none px-4 py-2 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-2 ${
+            className={`flex-1 sm:flex-none px-2.5 sm:px-4 py-2 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-2 min-w-0 whitespace-normal leading-tight ${
               currentView === 'reports' 
                 ? 'bg-emerald-900 text-white shadow' 
                 : 'text-slate-600 hover:text-slate-900'

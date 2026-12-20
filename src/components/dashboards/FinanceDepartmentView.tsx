@@ -1254,7 +1254,7 @@ export const FinanceDepartmentView: React.FC = () => {
             <select
               value={payCatFilter}
               onChange={e => setPayCatFilter(e.target.value as any)}
-              className={`px-3 py-1.5 bg-white border border-slate-300 rounded-xl text-xs font-semibold ${fontClass}`}
+              className={`px-3 py-1.5 bg-white border border-slate-300 rounded-xl text-xs font-semibold w-full sm:w-auto max-w-full min-w-0 ${fontClass}`}
             >
               <option value="all">{pickText('All Categories', 'सभी श्रेणियां', 'تمام شعبہ جات')}</option>
               <option value="zakat">{t('cat_zakat')}</option>

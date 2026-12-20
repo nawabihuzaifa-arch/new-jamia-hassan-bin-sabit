@@ -1029,7 +1029,7 @@ export const PresidentDashboard: React.FC<PresidentDashboardProps> = ({
               <button
                 type="button"
                 onClick={handleExportCompleteBrowserBackup}
-                className={`px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs shadow-sm flex items-center gap-2 transition-colors shrink-0 ${fontClass}`}
+                className={`px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs shadow-sm flex items-center justify-center gap-2 transition-colors w-full sm:w-auto max-w-full whitespace-normal text-start sm:text-center ${fontClass}`}
               >
                 <Download className="w-4 h-4 shrink-0" />
                 <span>
@@ -1382,14 +1382,14 @@ export const PresidentDashboard: React.FC<PresidentDashboardProps> = ({
                 </div>
               </div>
 
-              <div className="flex items-center gap-2 w-full sm:w-auto">
+              <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto min-w-0">
                 <span className="font-semibold text-slate-600">
                   {pickText('Filter Course:', 'पाठ्यक्रम चुनें:', 'کورس منتخب کریں:')}
                 </span>
                 <select
                   value={classFilterCourse}
                   onChange={e => setClassFilterCourse(e.target.value)}
-                  className={`px-3 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-semibold focus:ring-2 focus:ring-emerald-600 ${fontClass}`}
+                  className={`px-3 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-semibold focus:ring-2 focus:ring-emerald-600 w-full sm:w-auto max-w-full min-w-0 ${fontClass}`}
                 >
                   <option value="all">{pickText('All Courses', 'सभी पाठ्यक्रम', 'تمام کورسز')}</option>
                   {courses.map(c => (
