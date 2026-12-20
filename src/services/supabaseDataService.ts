@@ -1581,14 +1581,10 @@ export const supabaseDataService = {
       meeting_link: classData.class_type === 'online' ? classData.meeting_link : undefined
     };
 
-    // Store in demo store and persist to local storage
-    demoClasses.unshift(newClass);
-    persistClasses();
-
-    // If live Supabase backend is configured and user is not in demo preview, insert into remote classes table
+    // Live authenticated mode: save to cloud first; never report success on failure
     if (isSupabaseConfigured() && supabase && !isDemoPreviewSession()) {
       try {
-        const { data: dbData, error: dbError } = await supabase
+        const { error: dbError } = await supabase
           .from('classes')
           .insert({
             id: newClass.id,
@@ -1605,20 +1601,23 @@ export const supabaseDataService = {
             start_time: newClass.start_time || '10:00:00',
             end_time: newClass.end_time || '11:30:00',
             status: newClass.status
-          })
-          .select('id, course_id, group_name')
-          .single();
+          });
 
         if (dbError) {
-          console.warn('[createClass remote DB insertion note]:', dbError.message);
-          return { success: true, data: newClass, isDemo: true, error: `Saved locally. Remote DB note: ${dbError.message}` };
+          return { success: false, error: `Failed to save class [${dbError.code || 'ERR'}]: ${dbError.message}` };
         }
+
+        demoClasses.unshift(newClass);
+        persistClasses();
         return { success: true, data: newClass, isLive: true };
       } catch (err: any) {
-        return { success: true, data: newClass, isDemo: true, error: err?.message };
+        return { success: false, error: `Failed to save class: ${err?.message || 'Network error'}` };
       }
     }
 
+    // Demo preview / offline mode only
+    demoClasses.unshift(newClass);
+    persistClasses();
     return { success: true, data: newClass, isDemo: true };
   },
 
@@ -1641,15 +1640,6 @@ export const supabaseDataService = {
     }
 
     const index = demoClasses.findIndex(c => c.id === classId);
-    if (index === -1) {
-      return { success: false, error: 'Class not found.' };
-    }
-
-    demoClasses[index] = {
-      ...demoClasses[index],
-      ...updates
-    };
-    persistClasses();
 
     if (isSupabaseConfigured() && supabase && !isDemoPreviewSession()) {
       try {
@@ -1669,12 +1659,28 @@ export const supabaseDataService = {
           .eq('id', classId);
 
         if (error) {
-          return { success: true, data: demoClasses[index], isDemo: true, error: error.message };
+          return { success: false, error: `Failed to update class [${error.code || 'ERR'}]: ${error.message}` };
         }
-      } catch (e) {}
+
+        if (index !== -1) {
+          demoClasses[index] = { ...demoClasses[index], ...updates };
+          persistClasses();
+        }
+        return { success: true, data: index !== -1 ? demoClasses[index] : ({ id: classId, ...updates } as ClassItem) };
+      } catch (err: any) {
+        return { success: false, error: `Failed to update class: ${err?.message || 'Network error'}` };
+      }
     }
 
-    return { success: true, data: demoClasses[index] };
+    if (index === -1) {
+      return { success: false, error: 'Class not found.' };
+    }
+    demoClasses[index] = {
+      ...demoClasses[index],
+      ...updates
+    };
+    persistClasses();
+    return { success: true, data: demoClasses[index], isDemo: true };
   },
 
   // ENROLL STUDENT IN CLASS
@@ -1722,7 +1728,7 @@ export const supabaseDataService = {
     if (isSupabaseConfigured() && supabase && !isDemoPreviewSession()) {
       try {
         const enrUuid = generateSecureUUID();
-        const { error: insErr } = await supabase
+        let { error: insErr } = await supabase
           .from('class_enrollments')
           .insert({
             id: enrUuid,
@@ -1732,15 +1738,24 @@ export const supabaseDataService = {
           });
         if (insErr && String(insErr.code || '') === '42703') {
           // Verified Prod schema omits class_enrollments.status column — retry without it
-          await supabase
+          const retry = await supabase
             .from('class_enrollments')
             .insert({
               id: enrUuid,
               class_id: classId,
               student_id: studentId
             });
+          insErr = retry.error;
         }
-      } catch (e) {}
+        if (insErr) {
+          return { success: false, error: `Enrollment failed [${insErr.code || 'ERR'}]: ${insErr.message}` };
+        }
+        demoClassEnrollments.push(newEnrollment);
+        persistEnrollments();
+        return { success: true, isDemo: false };
+      } catch (err: any) {
+        return { success: false, error: `Enrollment failed: ${err?.message || 'Network error'}` };
+      }
     }
 
     demoClassEnrollments.push(newEnrollment);
@@ -1947,21 +1962,10 @@ export const supabaseDataService = {
       applied_at: new Date().toISOString()
     };
 
-    // Immediately persist to local admissions store for live President review
-    try {
+    // Demo preview / offline only: persist to local admissions store
+    if (isDemoPreviewSession() || !isSupabaseConfigured() || !supabase) {
       demoAdmissions = [localRecord, ...demoAdmissions.filter(a => a.id !== admissionId)];
       persistAdmissions();
-    } catch (e) {}
-
-    if (isDemoPreviewSession()) {
-      return { 
-        success: true, 
-        id: applicationNo, 
-        isDemo: true 
-      };
-    }
-
-    if (!isSupabaseConfigured() || !supabase) {
       return { success: true, id: applicationNo, isDemo: true };
     }
 
@@ -1998,6 +2002,8 @@ export const supabaseDataService = {
         };
       }
 
+      demoAdmissions = [localRecord, ...demoAdmissions.filter(a => a.id !== admissionId)];
+      persistAdmissions();
       return { success: true, id: applicationNo };
     } catch (err: any) {
       return { 
@@ -2039,56 +2045,39 @@ export const supabaseDataService = {
       };
     }
 
-    // Update local persistent store immediately
-    demoAdmissions = demoAdmissions.map(item => 
-      item.id === id 
-        ? { ...item, status, decision_notes: notes || item.decision_notes, reviewed_by: reviewerName || item.reviewed_by } 
-        : item
-    );
-    persistAdmissions();
+    const applyLocalReview = () => {
+      demoAdmissions = demoAdmissions.map(item =>
+        item.id === id
+          ? { ...item, status, decision_notes: notes || item.decision_notes, reviewed_by: reviewerName || item.reviewed_by }
+          : item
+      );
+      persistAdmissions();
+    };
 
-    if (isDemoPreviewSession()) {
-      return { success: true, isDemo: true };
-    }
-
-    if (!isSupabaseConfigured() || !supabase) {
+    // Demo preview / offline only: update local store
+    if (isDemoPreviewSession() || !isSupabaseConfigured() || !supabase) {
+      applyLocalReview();
       return { success: true, isDemo: true };
     }
 
     try {
-      // 1. Attempt secure RPC review_admission_application if deployed
       const { error: rpcErr } = await supabase.rpc('review_admission_application', {
         p_admission_id: id,
         p_status: status,
         p_decision_notes: notes || ''
       });
 
-      if (!rpcErr) {
-        return { success: true };
+      if (rpcErr) {
+        return {
+          success: false,
+          error: `Database rejected admission review [${rpcErr.code || 'ERR'}]: ${rpcErr.message}`
+        };
       }
 
-      // 2. Direct table update fallback on public.admissions
-      const { error: updateErr } = await supabase
-        .from('admissions')
-        .update({
-          status,
-          remarks: notes || 'Reviewed',
-          reviewed_by: reviewerName || 'Authorized Dean',
-          updated_at: new Date().toISOString()
-        })
-        .eq('id', id);
-
-      if (!updateErr) {
-        return { success: true };
-      }
-
-      // If backend update could not be applied due to remote permissions, local decree is recorded and note logged
-      return { 
-        success: true, 
-        error: `Database update pending: RPC [${rpcErr.message}]; Table update [${updateErr.code}]: ${updateErr.message}` 
-      };
+      applyLocalReview();
+      return { success: true };
     } catch (err: any) {
-      return { success: true, error: `Review operation error: ${err?.message || 'Unknown network error'}` };
+      return { success: false, error: `Review operation failed: ${err?.message || 'Unknown network error'}` };
     }
   },
 
@@ -2698,42 +2687,51 @@ export const supabaseDataService = {
         query = query.order('attendance_date', { ascending: false });
 
         const { data, error } = await query;
-        if (!error && data && data.length > 0) {
-          const mapped: AttendanceRecord[] = data.map((row: any) => {
-            const student = INITIAL_STUDENTS.find(s => s.id === row.student_id);
-            const targetCls = INITIAL_CLASSES.find(c => c.id === row.class_id);
-            const classMode = targetCls?.class_type === 'online' ? 'online' : 'offline';
-            return {
-              id: row.id,
-              class_id: row.class_id,
-              student_id: row.student_id,
-              student_name: student?.name || row.student_id,
-              date: row.attendance_date,
-              attendance_date: row.attendance_date,
-              status: row.status,
-              notes: row.remarks || undefined,
-              remarks: row.remarks || undefined,
-              recorded_by: row.marked_by || undefined,
-              marked_by: row.marked_by || undefined,
-              mode: classMode,
-              is_corrected: row.remarks?.includes('[تصحیح') || false,
-              created_at: row.created_at,
-              updated_at: row.updated_at
-            };
-          });
-
-          // Filter by mode if specified
-          const filtered = filters.mode && (filters.mode as string) !== 'all'
-            ? mapped.filter(r => r.mode === filters.mode)
-            : mapped;
-
-          return { data: filtered, isLive: true, isDemo: false };
-        }
         if (error) {
-          console.warn('[getAttendanceHistory] Supabase error:', error);
+          return {
+            data: [],
+            isLive: false,
+            isDemo: false,
+            error: `Attendance history read failed [${error.code || 'ERR'}]: ${error.message}`
+          };
         }
+
+        const mapped: AttendanceRecord[] = (data || []).map((row: any) => {
+          const student = INITIAL_STUDENTS.find(s => s.id === row.student_id);
+          const targetCls = INITIAL_CLASSES.find(c => c.id === row.class_id);
+          const classMode = targetCls?.class_type === 'online' ? 'online' : 'offline';
+          return {
+            id: row.id,
+            class_id: row.class_id,
+            student_id: row.student_id,
+            student_name: student?.name || row.student_id,
+            date: row.attendance_date,
+            attendance_date: row.attendance_date,
+            status: row.status,
+            notes: row.remarks || undefined,
+            remarks: row.remarks || undefined,
+            recorded_by: row.marked_by || undefined,
+            marked_by: row.marked_by || undefined,
+            mode: classMode,
+            is_corrected: row.remarks?.includes('[تصحیح') || false,
+            created_at: row.created_at,
+            updated_at: row.updated_at
+          };
+        });
+
+        // Filter by mode if specified
+        const filtered = filters.mode && (filters.mode as string) !== 'all'
+          ? mapped.filter(r => r.mode === filters.mode)
+          : mapped;
+
+        return { data: filtered, isLive: true, isDemo: false };
       } catch (err: any) {
-        console.warn('[getAttendanceHistory] Exception:', err);
+        return {
+          data: [],
+          isLive: false,
+          isDemo: false,
+          error: `Attendance history read failed: ${err?.message || 'Network error'}`
+        };
       }
     }
 
@@ -3369,16 +3367,6 @@ export const supabaseDataService = {
         .single();
 
       if (error) {
-        if (isMissingTableOrRpcError(error)) {
-          demoImdadApplications.unshift(newEntry);
-          persistFinanceStores();
-          return {
-            success: true,
-            id: newId,
-            isDemo: true,
-            error: 'Saved locally (imdad_applications table pending cloud migration).'
-          };
-        }
         return { success: false, id: '', error: `Database insert failed [${error.code}]: ${error.message}` };
       }
 
@@ -3467,7 +3455,7 @@ export const supabaseDataService = {
           status: 'submitted',
           applied_at: nowIso
         }]);
-      if (error && !isMissingTableOrRpcError(error)) {
+      if (error) {
         return { success: false, error: `Cloud application registration failed: ${error.message}` };
       }
       if (!error) {
@@ -3593,7 +3581,7 @@ export const supabaseDataService = {
         .update(updatePayload)
         .eq('id', applicationId);
 
-      if (error && !isMissingTableOrRpcError(error)) {
+      if (error) {
         return { success: false, error: `Cloud Imdad update failed: ${error.message}` };
       }
 
@@ -3740,7 +3728,7 @@ export const supabaseDataService = {
       const { error: ledErr } = await supabase
         .from('financial_ledger')
         .insert([{ ...dbLedger, recorded_by_user_id: auth.userId || null }]);
-      if (ledErr && !isMissingTableOrRpcError(ledErr)) {
+      if (ledErr) {
         return { success: false, error: `Cloud disbursement ledger insert failed: ${ledErr.message}` };
       }
 
@@ -3757,7 +3745,7 @@ export const supabaseDataService = {
           updated_at: nowIso
         })
         .eq('id', current.id);
-      if (imdErr && !isMissingTableOrRpcError(imdErr)) {
+      if (imdErr) {
         return { success: false, error: `Cloud disbursement status update failed: ${imdErr.message}` };
       }
 
@@ -4531,80 +4519,19 @@ export const supabaseDataService = {
         p_verification_notes: verificationNotes || null
       });
 
-      if (!rpcErr && rpcData) {
+      if (rpcErr) {
+        return {
+          success: false,
+          receipt_number: '',
+          error: `Payment verification rejected by server [${rpcErr.code || 'ERR'}]: ${rpcErr.message}`
+        };
+      }
+
+      if (rpcData) {
         finalReceiptNo =
           typeof rpcData === 'string'
             ? rpcData
             : (rpcData as any).receipt_number || finalReceiptNo;
-      } else if (rpcErr && !isMissingTableOrRpcError(rpcErr)) {
-        return {
-          success: false,
-          receipt_number: '',
-          error: `Payment verification rejected by server: ${rpcErr.message}`
-        };
-      } else {
-        // Fallback when RPC is not yet deployed: perform checked table mutations and fail on error
-        const { error: updErr } = await supabase
-          .from('payment_records')
-          .update({
-            status: 'verified',
-            receipt_number: finalReceiptNo,
-            receipt_issued_at: nowIso,
-            verified_by: verifierLabel,
-            verified_by_user_id: auth.userId || null,
-            verified_at: nowIso,
-            rejection_reason: null,
-            verification_notes: verificationNotes || null
-          })
-          .eq('id', recordId);
-
-        if (updErr) {
-          return {
-            success: false,
-            receipt_number: '',
-            error: `Cloud database verification failed: ${updErr.message}`
-          };
-        }
-
-        if (target?.fee_invoice_id) {
-          await supabase
-            .from('fee_invoices')
-            .update({ status: 'paid' })
-            .or(`id.eq.${target.fee_invoice_id},invoice_no.eq.${target.fee_invoice_id}`);
-        }
-
-        if (target) {
-          await supabase.from('financial_ledger').upsert(
-            {
-              id: generateSecureUUID(),
-              entry_type: 'income',
-              category: target.payment_type,
-              title: `${target.payment_type.toUpperCase()} Verified Payment — ${target.donor_or_student_name}`,
-              amount: target.amount,
-              date: target.date || getKolkataCurrentDate(),
-              payment_mode: target.payment_method === 'cash' ? 'cash' : target.payment_method === 'bank_transfer' ? 'bank_transfer' : 'upi_qr',
-              reference_no: finalReceiptNo,
-              linked_payment_id: recordId,
-              notes: target.notes || `UTR/TXN: ${target.transaction_id}`,
-              recorded_by: verifierLabel,
-              recorded_by_user_id: auth.userId || null,
-              created_at: nowIso
-            },
-            { onConflict: 'linked_payment_id' }
-          );
-        }
-
-        await supabase.from('payment_audit_logs').insert([
-          {
-            id: generateSecureUUID(),
-            payment_type: target?.payment_type || 'settings',
-            action: 'verify_payment',
-            changed_by: verifierLabel,
-            changed_by_user_id: auth.userId || null,
-            timestamp: nowIso,
-            details: `Verified ${target?.reference_number || recordId} and issued official receipt ${finalReceiptNo}.`
-          }
-        ]);
       }
     }
 
@@ -4710,45 +4637,11 @@ export const supabaseDataService = {
         p_reason: cleanReason
       });
 
-      if (rpcErr && !isMissingTableOrRpcError(rpcErr)) {
+      if (rpcErr) {
         return {
           success: false,
-          error: `Payment rejection failed on server: ${rpcErr.message}`
+          error: `Payment rejection failed on server [${rpcErr.code || 'ERR'}]: ${rpcErr.message}`
         };
-      }
-
-      if (rpcErr && isMissingTableOrRpcError(rpcErr)) {
-        const { error: updErr } = await supabase
-          .from('payment_records')
-          .update({
-            status: 'rejected',
-            rejection_reason: cleanReason,
-            receipt_number: null,
-            receipt_issued_at: null,
-            verified_by: reviewerLabel,
-            verified_by_user_id: auth.userId || null,
-            verified_at: nowIso
-          })
-          .eq('id', recordId);
-
-        if (updErr) {
-          return {
-            success: false,
-            error: `Cloud database rejection failed: ${updErr.message}`
-          };
-        }
-
-        await supabase.from('payment_audit_logs').insert([
-          {
-            id: generateSecureUUID(),
-            payment_type: target?.payment_type || 'settings',
-            action: 'reject_payment',
-            changed_by: reviewerLabel,
-            changed_by_user_id: auth.userId || null,
-            timestamp: nowIso,
-            details: `Rejected ${target?.reference_number || recordId}. Reason: ${cleanReason}`
-          }
-        ]);
       }
     }
 
@@ -5185,14 +5078,17 @@ export const supabaseDataService = {
     if (auth.isLiveSession && isSupabaseConfigured() && supabase) {
       const { cloud_synced: _i1, ...dbPayment } = newPayment;
       const { error: payErr } = await supabase.from('payment_records').insert([{ ...dbPayment, created_by_user_id: auth.userId || null }]);
-      if (payErr && !isMissingTableOrRpcError(payErr)) {
+      if (payErr) {
         return { success: false, error: `Cloud payment insert failed: ${payErr.message}` };
       }
 
       const { cloud_synced: _i2, ...dbLedger } = newLedger;
       const { error: ledErr } = await supabase.from('financial_ledger').insert([{ ...dbLedger, recorded_by_user_id: auth.userId || null }]);
-      if (ledErr && !isMissingTableOrRpcError(ledErr)) {
-        return { success: false, error: `Cloud segregated ledger insert failed: ${ledErr.message}` };
+      if (ledErr) {
+        return {
+          success: false,
+          error: `Payment saved, but ledger insert failed [${ledErr.code || 'ERR'}]: ${ledErr.message}. Contact President to reverse this receipt manually.`
+        };
       }
 
       if (newPayment.fee_invoice_id) {
@@ -5324,52 +5220,8 @@ export const supabaseDataService = {
         p_entry_id: original.id,
         p_reason: cleanReason
       });
-      if (rpcErr && !isMissingTableOrRpcError(rpcErr)) {
-        return { success: false, error: `Cloud reversal failed: ${rpcErr.message}` };
-      }
-      if (rpcErr && isMissingTableOrRpcError(rpcErr)) {
-        const { cloud_synced: _ignoreRev, ...dbCounter } = counterEntry;
-        const { error: insErr } = await supabase
-          .from('financial_ledger')
-          .insert([{ ...dbCounter, recorded_by_user_id: auth.userId || null }]);
-        if (insErr && !isMissingTableOrRpcError(insErr)) {
-          return { success: false, error: `Cloud reversal counter-entry failed: ${insErr.message}` };
-        }
-        await supabase
-          .from('financial_ledger')
-          .update({
-            is_reversed: true,
-            reversed_by_entry_id: reversalId,
-            reversal_reason: cleanReason,
-            reversed_by: presidentLabel,
-            reversed_at: nowIso
-          })
-          .eq('id', original.id);
-        if (original.linked_payment_id) {
-          await supabase
-            .from('payment_records')
-            .update({
-              is_reversed: true,
-              reversal_reason: cleanReason,
-              reversed_by: presidentLabel,
-              reversed_at: nowIso,
-              reversed_by_entry_id: reversalId
-            })
-            .eq('id', original.linked_payment_id);
-        }
-        await supabase.from('payment_audit_logs').insert([
-          {
-            id: generateSecureUUID(),
-            payment_type: (['zakat', 'imdad', 'fees', 'donations', 'educational_support'].includes(original.category)
-              ? original.category
-              : 'settings') as any,
-            action: 'reversal',
-            changed_by: presidentLabel,
-            changed_by_user_id: auth.userId || null,
-            timestamp: nowIso,
-            details: `President reversed ledger entry ${original.reference_no || original.id} (₹${original.amount}) via counter-entry ${reversalRef}. Reason: ${cleanReason}`
-          }
-        ]);
+      if (rpcErr) {
+        return { success: false, error: `Cloud reversal failed [${rpcErr.code || 'ERR'}]: ${rpcErr.message}` };
       }
     }
 
