@@ -37,6 +37,7 @@ export const TeachersDirectoryView: React.FC<TeachersDirectoryViewProps> = ({
 
   const [teachers, setTeachers] = useState<Teacher[]>([]);
   const [loading, setLoading] = useState(true);
+  const [readError, setReadError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedSpecialization, setSelectedSpecialization] = useState('all');
   const [selectedMode, setSelectedMode] = useState<'all' | 'online' | 'offline' | 'both'>('all');
@@ -52,11 +53,12 @@ export const TeachersDirectoryView: React.FC<TeachersDirectoryViewProps> = ({
 
   const loadTeachers = async () => {
     setLoading(true);
+    setReadError(null);
     try {
-      const data = await supabaseDataService.getTeachers(resolvedRole);
+      const data = await supabaseDataService.getTeachers(resolvedRole, { throwOnError: true });
       setTeachers(data);
-    } catch (err) {
-      console.error('Failed to load teachers:', err);
+    } catch (err: any) {
+      setReadError(err?.message || 'Teachers load failed.');
     } finally {
       setLoading(false);
     }
@@ -157,6 +159,26 @@ export const TeachersDirectoryView: React.FC<TeachersDirectoryViewProps> = ({
 
   return (
     <div dir={direction} className={`space-y-6 ${fontClass}`}>
+      {readError && (
+        <div className={`p-4 bg-amber-50 border border-amber-300 text-amber-950 rounded-2xl text-xs sm:text-sm flex flex-wrap items-center justify-between gap-3 shadow-xs ${fontClass}`} role="alert">
+          <div className="flex items-center gap-2.5">
+            <AlertCircle className="w-5 h-5 text-amber-600 shrink-0" />
+            <div>
+              <div className="font-bold">{tr('Teachers could not be loaded', 'शिक्षक लोड नहीं हो सके', 'اساتذہ لوڈ نہیں ہو سکے')}</div>
+              <div className="text-[11px] opacity-80 break-words">{readError}</div>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => loadTeachers()}
+            disabled={loading}
+            className="px-4 py-2 rounded-xl bg-amber-600 text-white font-bold text-xs hover:bg-amber-700 disabled:opacity-60"
+          >
+            {loading ? tr('Retrying...', 'पुनः प्रयास...', 'دوبارہ کوشش...') : tr('Retry', 'पुनः प्रयास करें', 'دوبارہ کوشش کریں')}
+          </button>
+        </div>
+      )}
+
       {/* Header & Faculty Capacity Meter */}
       <div className="bg-gradient-to-r from-emerald-950 via-teal-900 to-slate-900 rounded-2xl p-6 text-white shadow-xl border border-emerald-700/40 relative overflow-hidden">
         <div className="absolute top-0 end-0 -me-16 -mt-16 w-64 h-64 bg-amber-400/10 rounded-full blur-3xl pointer-events-none" />

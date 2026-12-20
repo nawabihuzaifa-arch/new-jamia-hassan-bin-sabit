@@ -119,23 +119,35 @@ export const AccountantDashboard: React.FC = () => {
     actorIsActive: profile?.is_active
   };
 
+  const [readError, setReadError] = useState<string | null>(null);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+
   const loadData = async () => {
-    const [p, q, inv, led, perm, imd, pol] = await Promise.all([
-      supabaseDataService.getPaymentRecords(),
-      supabaseDataService.getQRPaymentConfigs(),
-      supabaseDataService.getFeeInvoices(),
-      supabaseDataService.getFinancialLedgerEntries(),
-      supabaseDataService.getAccountantPermissions(),
-      supabaseDataService.getImdadApplications('accountant'),
-      supabaseDataService.getZakatImdadPolicies()
-    ]);
-    setPayments(p);
-    setQrConfigs(q);
-    setFeeRecords(inv);
-    setLedgerEntries(led);
-    setPerms(perm);
-    setImdadApps(imd);
-    setPolicy(pol);
+    setIsRefreshing(true);
+    setReadError(null);
+    try {
+      const readOpts = { throwOnError: true };
+      const [p, q, inv, led, perm, imd, pol] = await Promise.all([
+        supabaseDataService.getPaymentRecords(undefined, readOpts),
+        supabaseDataService.getQRPaymentConfigs(readOpts),
+        supabaseDataService.getFeeInvoices(readOpts),
+        supabaseDataService.getFinancialLedgerEntries(readOpts),
+        supabaseDataService.getAccountantPermissions(),
+        supabaseDataService.getImdadApplications('accountant', readOpts),
+        supabaseDataService.getZakatImdadPolicies()
+      ]);
+      setPayments(p);
+      setQrConfigs(q);
+      setFeeRecords(inv);
+      setLedgerEntries(led);
+      setPerms(perm);
+      setImdadApps(imd);
+      setPolicy(pol);
+    } catch (err: any) {
+      setReadError(err?.message || 'Finance data load failed.');
+    } finally {
+      setIsRefreshing(false);
+    }
   };
 
   useEffect(() => {
@@ -513,6 +525,26 @@ export const AccountantDashboard: React.FC = () => {
           </div>
           <button type="button" onClick={() => setErrorNotice(null)} className="font-bold hover:underline">
             {t('btn_close')}
+          </button>
+        </div>
+      )}
+
+      {readError && (
+        <div dir={direction} className={`p-3.5 bg-amber-50 text-amber-950 rounded-xl border border-amber-300 text-xs flex flex-wrap items-center justify-between gap-3 ${fontClass}`} role="alert">
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+            <div>
+              <div className="font-bold">{pickText('Finance data load failed', 'वित्त डेटा लोड नहीं हो सका', 'مالیاتی ڈیٹا لوڈ نہیں ہو سکا')}</div>
+              <div className="text-[11px] opacity-80 break-words">{readError}</div>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => loadData()}
+            disabled={isRefreshing}
+            className="px-4 py-2 rounded-lg bg-amber-600 text-white font-bold text-xs hover:bg-amber-700 disabled:opacity-60"
+          >
+            {isRefreshing ? pickText('Retrying...', 'पुनः प्रयास...', 'دوبارہ کوشش...') : pickText('Retry', 'पुनः प्रयास करें', 'دوبارہ کوشش کریں')}
           </button>
         </div>
       )}

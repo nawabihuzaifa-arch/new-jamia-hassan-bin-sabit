@@ -140,6 +140,8 @@ export const PresidentDashboard: React.FC<PresidentDashboardProps> = ({
   const [admissions, setAdmissions] = useState<AdmissionApplication[]>([]);
   const [admissionNotice, setAdmissionNotice] = useState<string | null>(null);
   const [admissionError, setAdmissionError] = useState<string | null>(null);
+  const [admissionsReadError, setAdmissionsReadError] = useState<string | null>(null);
+  const [admissionsLoading, setAdmissionsLoading] = useState(false);
 
   // Course & Modes State (All 8 official courses)
   const [courses, setCourses] = useState<Course[]>(OFFICIAL_COURSES);
@@ -192,17 +194,27 @@ export const PresidentDashboard: React.FC<PresidentDashboardProps> = ({
   const [correctionTargetStatus, setCorrectionTargetStatus] = useState<'present' | 'absent'>('present');
   const [correctionFeedback, setCorrectionFeedback] = useState<string | null>(null);
 
-  useEffect(() => {
-    async function loadData() {
-      const [adm, notifs, cls, stus, tchs, pays] = await Promise.all([
-        supabaseDataService.getAdmissions(),
+  const loadDashboardData = async () => {
+    setAdmissionsLoading(true);
+    const admissionsPromise = supabaseDataService
+      .getAdmissions({ throwOnError: true })
+      .then(adm => ({ adm, error: null as string | null }))
+      .catch(err => ({ adm: null as AdmissionApplication[] | null, error: err?.message || 'Admissions load failed.' }));
+    try {
+      const [admResult, notifs, cls, stus, tchs, pays] = await Promise.all([
+        admissionsPromise,
         supabaseDataService.getAttendanceNotifications(),
         supabaseDataService.getClasses(),
         supabaseDataService.getStudents(),
         supabaseDataService.getTeachers(),
         supabaseDataService.getPaymentRecords('zakat')
       ]);
-      setAdmissions(adm);
+      if (admResult.error) {
+        setAdmissionsReadError(admResult.error);
+      } else {
+        setAdmissionsReadError(null);
+        setAdmissions(admResult.adm || []);
+      }
       setNotifications(notifs);
       setClasses(cls);
       setStudentsList(stus);
@@ -212,8 +224,15 @@ export const PresidentDashboard: React.FC<PresidentDashboardProps> = ({
         .reduce((acc, p) => acc + p.amount, 0);
       const baseFundsTotal = ZAKAT_FUNDS.reduce((sum, f) => sum + f.balance, 0);
       setZakatReserveTotal(baseFundsTotal + verifiedZakatPayments);
+    } catch (err: any) {
+      setAdmissionsReadError(err?.message || 'Dashboard data load failed.');
+    } finally {
+      setAdmissionsLoading(false);
     }
-    loadData();
+  };
+
+  useEffect(() => {
+    loadDashboardData();
   }, []);
 
   const handleAuthorizePromotion = (e: React.FormEvent) => {
@@ -849,6 +868,26 @@ export const PresidentDashboard: React.FC<PresidentDashboardProps> = ({
               <div className={`p-3 bg-emerald-50 text-emerald-900 rounded-xl border border-emerald-200 text-xs flex items-center gap-2 ${fontClass}`}>
                 <CheckCircle className="w-4 h-4 text-emerald-600 shrink-0" />
                 <span>{admissionNotice}</span>
+              </div>
+            )}
+
+            {admissionsReadError && (
+              <div className={`p-3 bg-amber-50 text-amber-950 rounded-xl border border-amber-300 text-xs flex flex-wrap items-center justify-between gap-2 ${fontClass}`} role="alert">
+                <div className="flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                  <div>
+                    <div className="font-bold">{pickText('Admissions could not be loaded', 'प्रवेश सूची लोड नहीं हो सकी', 'داخلہ درخواستیں لوڈ نہیں ہو سکیں')}</div>
+                    <div className="text-[11px] opacity-80 break-words">{admissionsReadError}</div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => loadDashboardData()}
+                  disabled={admissionsLoading}
+                  className="px-3 py-1.5 rounded-lg bg-amber-600 text-white font-bold text-xs hover:bg-amber-700 disabled:opacity-60"
+                >
+                  {admissionsLoading ? pickText('Retrying...', 'पुनः प्रयास...', 'دوبارہ کوشش...') : pickText('Retry', 'पुनः प्रयास करें', 'دوبارہ کوشش کریں')}
+                </button>
               </div>
             )}
 

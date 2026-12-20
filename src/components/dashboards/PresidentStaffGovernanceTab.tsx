@@ -35,6 +35,8 @@ export const PresidentStaffGovernanceTab: React.FC = () => {
   const [auditLogs, setAuditLogs] = useState<StaffAuditLog[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [readError, setReadError] = useState<string | null>(null);
+  const [readLoading, setReadLoading] = useState(false);
 
   // Appoint Form
   const [appointForm, setAppointForm] = useState({
@@ -74,20 +76,28 @@ export const PresidentStaffGovernanceTab: React.FC = () => {
   const actorName = profile?.full_name || 'President';
 
   const loadGovernanceState = async () => {
-    const [dir, perms, cls, logsRes] = await Promise.all([
-      supabaseDataService.getStaffDirectory(actorRole),
-      supabaseDataService.getNazimPermissions(),
-      supabaseDataService.getClasses(),
-      supabaseDataService.getStaffAuditLogs(actorRole)
-    ]);
-    if (dir.authorized) {
-      setTeachers(dir.teachers);
-      setNazimStaff(dir.nazimStaff);
-    }
-    setNazimPerms(perms);
-    setClasses(cls);
-    if (logsRes.authorized) {
-      setAuditLogs(logsRes.logs);
+    setReadLoading(true);
+    setReadError(null);
+    try {
+      const [dir, perms, cls, logsRes] = await Promise.all([
+        supabaseDataService.getStaffDirectory(actorRole),
+        supabaseDataService.getNazimPermissions(),
+        supabaseDataService.getClasses({ throwOnError: true }),
+        supabaseDataService.getStaffAuditLogs(actorRole)
+      ]);
+      if (dir.authorized) {
+        setTeachers(dir.teachers);
+        setNazimStaff(dir.nazimStaff);
+      }
+      setNazimPerms(perms);
+      setClasses(cls);
+      if (logsRes.authorized) {
+        setAuditLogs(logsRes.logs);
+      }
+    } catch (err: any) {
+      setReadError(err?.message || 'Staff governance data load failed.');
+    } finally {
+      setReadLoading(false);
     }
   };
 
@@ -320,6 +330,26 @@ export const PresidentStaffGovernanceTab: React.FC = () => {
         <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs flex items-center gap-2">
           <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
           <span>{notice}</span>
+        </div>
+      )}
+
+      {readError && (
+        <div className={`p-3.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 text-xs flex flex-wrap items-center justify-between gap-2 ${fontClass}`} role="alert">
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+            <div>
+              <div className="font-bold">{pickText('Staff governance data could not be loaded', 'स्टाफ़ गवर्नेंस डेटा लोड नहीं हो सका', 'اسٹاف گورننس ڈیٹا لوڈ نہیں ہو سکا')}</div>
+              <div className="text-[11px] opacity-80 break-words">{readError}</div>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => loadGovernanceState()}
+            disabled={readLoading}
+            className="px-3 py-1.5 rounded-lg bg-amber-600 text-white font-bold text-xs hover:bg-amber-700 disabled:opacity-60"
+          >
+            {readLoading ? pickText('Retrying...', 'पुनः प्रयास...', 'دوبارہ کوشش...') : pickText('Retry', 'पुनः प्रयास करें', 'دوبارہ کوشش کریں')}
+          </button>
         </div>
       )}
 

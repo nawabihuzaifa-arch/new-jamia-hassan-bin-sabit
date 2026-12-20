@@ -157,6 +157,18 @@ export interface FinanceActorContext {
   actorIsActive?: boolean;
 }
 
+export interface CloudReadOptions {
+  throwOnError?: boolean;
+}
+
+function handleCloudReadError(label: string, err: any, options?: CloudReadOptions): void {
+  const message = err?.message || String(err || 'Unknown error');
+  console.error(`[${label}] cloud read failed:`, message);
+  if (options?.throwOnError) {
+    throw new Error(`${label} cloud read failed: ${message}`);
+  }
+}
+
 let demoQRConfigs: QRPaymentConfig[] = INITIAL_QR_CONFIGS.map(c => ({ ...c, account_type: normalizeAccountType(c.account_type) }));
 let demoPaymentRecords: PaymentRecord[] = INITIAL_PAYMENT_RECORDS.map(r => ({ ...r }));
 let demoPaymentAuditLogs: PaymentAuditLog[] = INITIAL_PAYMENT_AUDIT_LOGS.map(l => ({ ...l }));
@@ -1429,7 +1441,7 @@ export const supabaseDataService = {
   },
 
   // AUTHENTICATED CLASSES (with access control)
-  async getClasses(): Promise<ClassItem[]> {
+  async getClasses(options?: CloudReadOptions): Promise<ClassItem[]> {
     if (!isSupabaseConfigured() || !supabase) return [...demoClasses];
     const demoMode = isDemoPreviewSession();
     try {
@@ -1439,7 +1451,7 @@ export const supabaseDataService = {
         .select('id, course_id, course_name, course_name_urdu, group_name, teacher_id, teacher_name, teacher_name_urdu, class_type, room_location, date, start_time, end_time, schedule_days, status, created_at, updated_at');
 
       if (error) {
-        console.error('[getClasses] cloud read failed:', error.message);
+        handleCloudReadError('getClasses', error, options);
         return demoMode ? [...demoClasses] : [];
       }
       if (!data || data.length === 0) {
@@ -1499,7 +1511,8 @@ export const supabaseDataService = {
       const customLocalClasses = demoClasses.filter(c => !remoteIds.has(c.id));
       return [...customLocalClasses, ...remoteList];
     } catch (err: any) {
-      console.error('[getClasses] cloud read error:', err?.message || err);
+      if (err instanceof Error && err.message.startsWith('getClasses cloud read failed:')) throw err;
+      handleCloudReadError('getClasses', err, options);
       return demoMode ? [...demoClasses] : [];
     }
   },
@@ -1851,7 +1864,7 @@ export const supabaseDataService = {
   },
 
   // ADMISSIONS FETCH
-  async getAdmissions(): Promise<AdmissionApplication[]> {
+  async getAdmissions(options?: CloudReadOptions): Promise<AdmissionApplication[]> {
     let remoteAdmissions: AdmissionApplication[] = [];
     const demoMode = isDemoPreviewSession() || !isSupabaseConfigured() || !supabase;
 
@@ -1885,7 +1898,7 @@ export const supabaseDataService = {
           });
         }
       } catch (err: any) {
-        console.error('[getAdmissions] cloud read error:', err?.message || err);
+        handleCloudReadError('getAdmissions', err, options);
         return [];
       }
 
@@ -2102,7 +2115,7 @@ export const supabaseDataService = {
   // INSTITUTIONAL FACULTY & STAFF GOVERNANCE (SOLE PRESIDENT AUTHORITY)
   // ====================================================================
 
-  async getTeachers(callerRole?: string): Promise<Teacher[]> {
+  async getTeachers(callerRole?: string, options?: CloudReadOptions): Promise<Teacher[]> {
     const canSeeContactPII = (callerRole || '').trim().toLowerCase() === 'president';
     const sanitizeTeacherRow = (t: Teacher): Teacher => ({
       ...t,
@@ -2117,7 +2130,7 @@ export const supabaseDataService = {
           .from('teachers')
           .select('id, name, name_urdu, qualification, qualification_urdu, specialization, is_online_teacher, is_offline_teacher, is_alima_teacher, avatar_url');
         if (error) {
-          console.error('[getTeachers] cloud read failed:', error.message);
+          handleCloudReadError('getTeachers', error, options);
           return [];
         }
         // Live mode: return database teachers only, do not pad with demo faculty
@@ -2138,7 +2151,8 @@ export const supabaseDataService = {
           qualification_ur: r.qualification_urdu || r.qualification || ''
         } as Teacher));
       } catch (err: any) {
-        console.error('[getTeachers] cloud read error:', err?.message || err);
+        if (err instanceof Error && err.message.startsWith('getTeachers cloud read failed:')) throw err;
+        handleCloudReadError('getTeachers', err, options);
         return [];
       }
     }
@@ -3323,7 +3337,7 @@ export const supabaseDataService = {
     };
   },
 
-  async getImdadApplications(viewerRole?: string): Promise<ImdadApplication[]> {
+  async getImdadApplications(viewerRole?: string, options?: CloudReadOptions): Promise<ImdadApplication[]> {
     const applyMask = (list: ImdadApplication[]) =>
       viewerRole ? list.map(a => this.maskImdadApplicantPrivacy(a, viewerRole)) : list.map(a => ({ ...a }));
 
@@ -3334,7 +3348,7 @@ export const supabaseDataService = {
           .select('*')
           .order('applied_at', { ascending: false });
         if (error) {
-          console.error('[Imdad] Cloud read failed:', error.message);
+          handleCloudReadError('getImdadApplications', error, options);
           return [];
         }
         if (!error && Array.isArray(data)) {
@@ -3346,7 +3360,8 @@ export const supabaseDataService = {
           return applyMask(synced);
         }
       } catch (err: any) {
-        console.error('[Imdad] Cloud read failed:', err?.message || err);
+        if (err instanceof Error && err.message.startsWith('getImdadApplications cloud read failed:')) throw err;
+        handleCloudReadError('getImdadApplications', err, options);
         return [];
       }
     }
@@ -3897,7 +3912,7 @@ export const supabaseDataService = {
   // PHASE 3.1 + FINANCE DEPT: SEGREGATED QR PAYMENT CONFIGURATIONS
   // Supports all 5 categories: imdad, zakat, fees, donations, educational_support
   // ====================================================================
-  async getQRPaymentConfigs(): Promise<QRPaymentConfig[]> {
+  async getQRPaymentConfigs(options?: CloudReadOptions): Promise<QRPaymentConfig[]> {
     if (!isDemoPreviewSession() && isSupabaseConfigured() && supabase) {
       try {
         const { data, error } = await supabase
@@ -3924,11 +3939,12 @@ export const supabaseDataService = {
           return merged.map(c => ({ ...c }));
         }
         if (error) {
-          console.error('[Finance] Cloud QR config read failed:', error.message);
+          handleCloudReadError('getQRPaymentConfigs', error, options);
           return [];
         }
       } catch (err: any) {
-        console.error('[Finance] Cloud QR config read exception:', err?.message || err);
+        if (err instanceof Error && err.message.startsWith('getQRPaymentConfigs cloud read failed:')) throw err;
+        handleCloudReadError('getQRPaymentConfigs', err, options);
         return [];
       }
     }
@@ -4306,7 +4322,7 @@ export const supabaseDataService = {
   // PHASE 3.1 + FINANCE DEPT: PAYMENT TRANSACTIONS & STRICT VERIFICATION
   // Payments always start in 'pending_verification'. Receipts ONLY generated after verification.
   // ====================================================================
-  async getPaymentRecords(filterType?: string): Promise<PaymentRecord[]> {
+  async getPaymentRecords(filterType?: string, options?: CloudReadOptions): Promise<PaymentRecord[]> {
     if (!isDemoPreviewSession() && isSupabaseConfigured() && supabase) {
       try {
         let query = supabase
@@ -4326,11 +4342,12 @@ export const supabaseDataService = {
           return synced;
         }
         if (error) {
-          console.error('[Finance] Cloud payment records read failed:', error.message);
+          handleCloudReadError('getPaymentRecords', error, options);
           return [];
         }
       } catch (err: any) {
-        console.error('[Finance] Cloud payment records read exception:', err?.message || err);
+        if (err instanceof Error && err.message.startsWith('getPaymentRecords cloud read failed:')) throw err;
+        handleCloudReadError('getPaymentRecords', err, options);
         return [];
       }
     }
@@ -4784,7 +4801,7 @@ export const supabaseDataService = {
     };
   },
 
-  async getFeeInvoices(): Promise<FeeInvoice[]> {
+  async getFeeInvoices(options?: CloudReadOptions): Promise<FeeInvoice[]> {
     if (!isDemoPreviewSession() && isSupabaseConfigured() && supabase) {
       try {
         const { data, error } = await supabase
@@ -4800,11 +4817,12 @@ export const supabaseDataService = {
           return synced;
         }
         if (error) {
-          console.error('[Finance] Cloud fee invoices read failed:', error.message);
+          handleCloudReadError('getFeeInvoices', error, options);
           return [];
         }
       } catch (err: any) {
-        console.error('[Finance] Cloud fee invoices read exception:', err?.message || err);
+        if (err instanceof Error && err.message.startsWith('getFeeInvoices cloud read failed:')) throw err;
+        handleCloudReadError('getFeeInvoices', err, options);
         return [];
       }
     }
@@ -4915,7 +4933,7 @@ export const supabaseDataService = {
     return { success: true, invoice: created };
   },
 
-  async getFinancialLedgerEntries(): Promise<FinancialLedgerEntry[]> {
+  async getFinancialLedgerEntries(options?: CloudReadOptions): Promise<FinancialLedgerEntry[]> {
     if (!isDemoPreviewSession() && isSupabaseConfigured() && supabase) {
       try {
         const { data, error } = await supabase
@@ -4931,11 +4949,12 @@ export const supabaseDataService = {
           return synced;
         }
         if (error) {
-          console.error('[Finance] Cloud ledger read failed:', error.message);
+          handleCloudReadError('getFinancialLedgerEntries', error, options);
           return [];
         }
       } catch (err: any) {
-        console.error('[Finance] Cloud ledger read exception:', err?.message || err);
+        if (err instanceof Error && err.message.startsWith('getFinancialLedgerEntries cloud read failed:')) throw err;
+        handleCloudReadError('getFinancialLedgerEntries', err, options);
         return [];
       }
     }
@@ -5502,7 +5521,7 @@ export const supabaseDataService = {
     return this.updatePresidentPaymentSettings(type, updates, authorizedRole, authorizedBy, actorContext);
   },
 
-  async getPaymentAuditLogs(): Promise<PaymentAuditLog[]> {
+  async getPaymentAuditLogs(options?: CloudReadOptions): Promise<PaymentAuditLog[]> {
     if (!isDemoPreviewSession() && isSupabaseConfigured() && supabase) {
       try {
         const { data, error } = await supabase
@@ -5510,7 +5529,7 @@ export const supabaseDataService = {
           .select('*')
           .order('timestamp', { ascending: false });
         if (error) {
-          console.error('[Finance] Cloud audit log read failed:', error.message);
+          handleCloudReadError('getPaymentAuditLogs', error, options);
           return [];
         }
         if (!error && Array.isArray(data)) {
@@ -5522,7 +5541,8 @@ export const supabaseDataService = {
           return synced;
         }
       } catch (err: any) {
-        console.error('[Finance] Cloud audit log read failed:', err?.message || err);
+        if (err instanceof Error && err.message.startsWith('getPaymentAuditLogs cloud read failed:')) throw err;
+        handleCloudReadError('getPaymentAuditLogs', err, options);
         return [];
       }
     }

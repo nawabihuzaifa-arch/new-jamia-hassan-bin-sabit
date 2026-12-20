@@ -65,6 +65,8 @@ export const FinanceDepartmentView: React.FC = () => {
   const [subTab, setSubTab] = useState<FinanceSubTab>('overview');
   const [notice, setNotice] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [readError, setReadError] = useState<string | null>(null);
+  const [isRefreshing, setIsRefreshing] = useState(false);
 
   // Core finance state
   const [payments, setPayments] = useState<PaymentRecord[]>([]);
@@ -167,27 +169,36 @@ export const FinanceDepartmentView: React.FC = () => {
   };
 
   const loadAll = async () => {
-    const [p, inv, led, qrs, imd, perms, zRates, zPol, logs] = await Promise.all([
-      supabaseDataService.getPaymentRecords(),
-      supabaseDataService.getFeeInvoices(),
-      supabaseDataService.getFinancialLedgerEntries(),
-      supabaseDataService.getQRPaymentConfigs(),
-      supabaseDataService.getImdadApplications(),
-      supabaseDataService.getAccountantPermissions(),
-      supabaseDataService.getZakatRateConfig(),
-      supabaseDataService.getZakatImdadPolicies(),
-      supabaseDataService.getPaymentAuditLogs()
-    ]);
-    setPayments(p);
-    setFeeInvoices(inv);
-    setLedgerEntries(led);
-    setQrConfigs(qrs);
-    setImdadApps(imd);
-    setAccountantPerms(perms);
-    setZakatRates(zRates);
-    setZakatPolicies(zPol);
-    setAuditLogs(logs);
-    setZakatRateForm({ gold: zRates.gold_rate_per_gram, silver: zRates.silver_rate_per_gram });
+    setIsRefreshing(true);
+    setReadError(null);
+    try {
+      const readOpts = { throwOnError: true };
+      const [p, inv, led, qrs, imd, perms, zRates, zPol, logs] = await Promise.all([
+        supabaseDataService.getPaymentRecords(undefined, readOpts),
+        supabaseDataService.getFeeInvoices(readOpts),
+        supabaseDataService.getFinancialLedgerEntries(readOpts),
+        supabaseDataService.getQRPaymentConfigs(readOpts),
+        supabaseDataService.getImdadApplications(undefined, readOpts),
+        supabaseDataService.getAccountantPermissions(),
+        supabaseDataService.getZakatRateConfig(),
+        supabaseDataService.getZakatImdadPolicies(),
+        supabaseDataService.getPaymentAuditLogs(readOpts)
+      ]);
+      setPayments(p);
+      setFeeInvoices(inv);
+      setLedgerEntries(led);
+      setQrConfigs(qrs);
+      setImdadApps(imd);
+      setAccountantPerms(perms);
+      setZakatRates(zRates);
+      setZakatPolicies(zPol);
+      setAuditLogs(logs);
+      setZakatRateForm({ gold: zRates.gold_rate_per_gram, silver: zRates.silver_rate_per_gram });
+    } catch (err: any) {
+      setReadError(err?.message || 'Finance data load failed.');
+    } finally {
+      setIsRefreshing(false);
+    }
   };
 
   useEffect(() => {
@@ -843,6 +854,26 @@ export const FinanceDepartmentView: React.FC = () => {
           </div>
           <button type="button" onClick={() => setErrorMsg(null)} className="text-xs font-bold hover:underline">
             {t('btn_close')}
+          </button>
+        </div>
+      )}
+
+      {readError && (
+        <div dir={direction} className={`p-3.5 bg-amber-50 border border-amber-300 text-amber-950 rounded-2xl text-xs sm:text-sm flex flex-wrap items-center justify-between gap-3 shadow-xs ${fontClass}`} role="alert">
+          <div className="flex items-center gap-2.5">
+            <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0" />
+            <div>
+              <div className="font-bold">{pickText('Finance data load failed', 'वित्त डेटा लोड नहीं हो सका', 'مالیاتی ڈیٹا لوڈ نہیں ہو سکا')}</div>
+              <div className="text-[11px] opacity-80 break-words">{readError}</div>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => loadAll()}
+            disabled={isRefreshing}
+            className="px-4 py-2 rounded-xl bg-amber-600 text-white font-bold text-xs hover:bg-amber-700 disabled:opacity-60"
+          >
+            {isRefreshing ? pickText('Retrying...', 'पुनः प्रयास...', 'دوبارہ کوشش...') : pickText('Retry', 'पुनः प्रयास करें', 'دوبارہ کوشش کریں')}
           </button>
         </div>
       )}

@@ -11,7 +11,8 @@ import {
   XCircle, 
   Search, 
   GraduationCap,
-  Clock
+  Clock,
+  AlertCircle
 } from 'lucide-react';
 
 export const AdminDashboard: React.FC = () => {
@@ -20,13 +21,25 @@ export const AdminDashboard: React.FC = () => {
   const [admissions, setAdmissions] = useState<AdmissionApplication[]>([]);
   const [searchTerm, setSearchTerm] = useState('');
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [readError, setReadError] = useState<string | null>(null);
+  const [readLoading, setReadLoading] = useState(false);
+
+  const loadAdmissions = async () => {
+    setReadLoading(true);
+    setReadError(null);
+    try {
+      const data = await supabaseDataService.getAdmissions({ throwOnError: true });
+      setAdmissions(data);
+    } catch (err: any) {
+      setReadError(err?.message || 'Admissions load failed.');
+    } finally {
+      setReadLoading(false);
+    }
+  };
 
   useEffect(() => {
-    async function load() {
-      const data = await supabaseDataService.getAdmissions();
-      setAdmissions(data);
-    }
-    load();
+    loadAdmissions();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const handleDecision = async (id: string, status: 'accepted' | 'rejected') => {
@@ -87,6 +100,26 @@ export const AdminDashboard: React.FC = () => {
           {pickText('ADMIN CLEARANCE: OPERATIONAL', 'प्रशासनिक अनुमति: सक्रिय', 'انتظامی کلیئرنس: فعال')}
         </div>
       </div>
+
+      {readError && (
+        <div className={`p-3.5 bg-amber-50 text-amber-950 rounded-xl border border-amber-300 text-xs flex flex-wrap items-center justify-between gap-2 ${fontClass}`} role="alert">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
+            <div>
+              <div className="font-bold">{pickText('Admissions could not be loaded', 'प्रवेश सूची लोड नहीं हो सकी', 'داخلہ درخواستیں لوڈ نہیں ہو سکیں')}</div>
+              <div className="text-[11px] opacity-80 break-words">{readError}</div>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => loadAdmissions()}
+            disabled={readLoading}
+            className="px-3 py-1.5 rounded-lg bg-amber-600 text-white font-bold text-xs hover:bg-amber-700 disabled:opacity-60"
+          >
+            {readLoading ? pickText('Retrying...', 'पुनः प्रयास...', 'دوبارہ کوشش...') : pickText('Retry', 'पुनः प्रयास करें', 'دوبارہ کوشش کریں')}
+          </button>
+        </div>
+      )}
 
       {statusMsg && (
         <div className="p-3 bg-emerald-50 text-emerald-900 rounded-xl border border-emerald-200 text-xs flex items-center gap-2">

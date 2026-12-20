@@ -51,7 +51,8 @@ export const ClassesDirectoryView: React.FC<ClassesDirectoryViewProps> = ({
   // Dynamic classes state loaded from supabaseDataService (with local storage persistence)
   const [classesList, setClassesList] = useState<ClassItem[]>([]);
   const [teachersList, setTeachersList] = useState<Teacher[]>([]);
-  const [, setIsLoadingClasses] = useState(false);
+  const [isLoadingClasses, setIsLoadingClasses] = useState(false);
+  const [readError, setReadError] = useState<string | null>(null);
 
   // Presidential Add New Class Modal State
   const [showAddClassModal, setShowAddClassModal] = useState(false);
@@ -106,13 +107,17 @@ export const ClassesDirectoryView: React.FC<ClassesDirectoryViewProps> = ({
   // Load Classes and Teachers from service
   const loadClassesAndTeachers = async () => {
     setIsLoadingClasses(true);
+    setReadError(null);
     try {
-      const cls = await supabaseDataService.getClasses();
+      const readOpts = { throwOnError: true };
+      const [cls, tchs] = await Promise.all([
+        supabaseDataService.getClasses(readOpts),
+        supabaseDataService.getTeachers(undefined, readOpts)
+      ]);
       setClassesList(cls);
-      const tchs = await supabaseDataService.getTeachers();
       setTeachersList(tchs);
-    } catch (e) {
-      console.warn('Error loading classes:', e);
+    } catch (e: any) {
+      setReadError(e?.message || 'Classes load failed.');
     } finally {
       setIsLoadingClasses(false);
     }
@@ -302,6 +307,26 @@ export const ClassesDirectoryView: React.FC<ClassesDirectoryViewProps> = ({
 
   return (
     <div dir={direction} className={`max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8 animate-in fade-in duration-300 ${fontClass}`}>
+      {readError && (
+        <div className={`p-4 bg-amber-50 border border-amber-300 text-amber-950 rounded-2xl text-xs sm:text-sm flex flex-wrap items-center justify-between gap-3 shadow-xs ${fontClass}`} role="alert">
+          <div className="flex items-center gap-2.5">
+            <AlertCircle className="w-5 h-5 text-amber-600 shrink-0" />
+            <div>
+              <div className="font-bold">{pickText('Classes could not be loaded', 'कक्षाएँ लोड नहीं हो सकीं', 'کلاسز لوڈ نہیں ہو سکیں')}</div>
+              <div className="text-[11px] opacity-80 break-words">{readError}</div>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => loadClassesAndTeachers()}
+            disabled={isLoadingClasses}
+            className="px-4 py-2 rounded-xl bg-amber-600 text-white font-bold text-xs hover:bg-amber-700 disabled:opacity-60"
+          >
+            {isLoadingClasses ? pickText('Retrying...', 'पुनः प्रयास...', 'دوبارہ کوشش...') : pickText('Retry', 'पुनः प्रयास करें', 'دوبارہ کوشش کریں')}
+          </button>
+        </div>
+      )}
+
       {/* Hero Header */}
       <div className={`p-8 sm:p-10 rounded-3xl text-white shadow-xl border-b-4 ${
         activeMode === 'online'

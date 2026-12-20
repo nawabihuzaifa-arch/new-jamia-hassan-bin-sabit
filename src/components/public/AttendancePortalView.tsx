@@ -61,21 +61,27 @@ export const AttendancePortalView: React.FC<AttendancePortalViewProps> = ({
 
   // Classes list (loaded dynamically from supabaseDataService, including custom extra classes)
   const [classesList, setClassesList] = useState<ClassItem[]>(INITIAL_CLASSES);
+  const [readError, setReadError] = useState<string | null>(null);
+  const [classesLoading, setClassesLoading] = useState(false);
+
+  const fetchClasses = async () => {
+    setClassesLoading(true);
+    setReadError(null);
+    try {
+      const data = await supabaseDataService.getClasses({ throwOnError: true });
+      if (data && data.length > 0) {
+        setClassesList(data);
+      }
+    } catch (err: any) {
+      setReadError(err?.message || 'Classes load failed.');
+    } finally {
+      setClassesLoading(false);
+    }
+  };
 
   useEffect(() => {
-    let isMounted = true;
-    async function fetchClasses() {
-      try {
-        const data = await supabaseDataService.getClasses();
-        if (isMounted && data && data.length > 0) {
-          setClassesList(data);
-        }
-      } catch (err) {
-        console.warn('Failed to load classes in AttendancePortalView:', err);
-      }
-    }
     fetchClasses();
-    return () => { isMounted = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Mode classes
@@ -556,6 +562,26 @@ export const AttendancePortalView: React.FC<AttendancePortalViewProps> = ({
 
   return (
     <div dir={direction} className={`max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8 animate-in fade-in duration-300 ${fontClass}`}>
+      {readError && (
+        <div className={`p-4 bg-amber-50 border border-amber-300 text-amber-950 rounded-2xl text-xs sm:text-sm flex flex-wrap items-center justify-between gap-3 shadow-xs ${fontClass}`} role="alert">
+          <div className="flex items-center gap-2.5">
+            <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0" />
+            <div>
+              <div className="font-bold">{pickText('Attendance classes could not be loaded', 'उपस्थिति कक्षाएँ लोड नहीं हो सकीं', 'حاضری کلاسز لوڈ نہیں ہو سکیں')}</div>
+              <div className="text-[11px] opacity-80 break-words">{readError}</div>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => fetchClasses()}
+            disabled={classesLoading}
+            className="px-4 py-2 rounded-xl bg-amber-600 text-white font-bold text-xs hover:bg-amber-700 disabled:opacity-60"
+          >
+            {classesLoading ? pickText('Retrying...', 'पुनः प्रयास...', 'دوبارہ کوشش...') : pickText('Retry', 'पुनः प्रयास करें', 'دوبارہ کوشش کریں')}
+          </button>
+        </div>
+      )}
+
       {/* Banner */}
       <div className={`p-8 sm:p-10 rounded-3xl text-white shadow-xl border-b-4 ${
         activeMode === 'online'

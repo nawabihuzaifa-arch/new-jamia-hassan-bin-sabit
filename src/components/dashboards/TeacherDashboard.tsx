@@ -49,14 +49,20 @@ export const TeacherDashboard: React.FC = () => {
   const [attendanceSource, setAttendanceSource] = useState<'live_db' | 'demo' | 'default'>('default');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [teacherAccountStatus, setTeacherAccountStatus] = useState<'active' | 'suspended' | 'deactivated'>('active');
+  const [readError, setReadError] = useState<string | null>(null);
+  const [readLoading, setReadLoading] = useState(false);
+  const [retryKey, setRetryKey] = useState(0);
 
   useEffect(() => {
     let active = true;
     async function loadTeacherWorkspace() {
+      setReadLoading(true);
+      setReadError(null);
       try {
+        const readOpts = { throwOnError: true };
         const [liveClasses, teachersList] = await Promise.all([
-          supabaseDataService.getClasses(),
-          supabaseDataService.getTeachers(profile?.role)
+          supabaseDataService.getClasses(readOpts),
+          supabaseDataService.getTeachers(profile?.role, readOpts)
         ]);
         if (!active) return;
 
@@ -102,15 +108,17 @@ export const TeacherDashboard: React.FC = () => {
           }
         }
         setSubmittedLogs(logsList);
-      } catch (err) {
-        console.warn('Teacher workspace load warning:', err);
+      } catch (err: any) {
+        if (active) setReadError(err?.message || 'Teacher workspace load failed.');
+      } finally {
+        if (active) setReadLoading(false);
       }
     }
     loadTeacherWorkspace();
     return () => {
       active = false;
     };
-  }, [profile?.id, profile?.email, profile?.full_name, profile?.role, isDemoMode]);
+  }, [profile?.id, profile?.email, profile?.full_name, profile?.role, isDemoMode, retryKey]);
 
   useEffect(() => {
     let isCurrent = true;
@@ -286,6 +294,26 @@ export const TeacherDashboard: React.FC = () => {
 
   return (
     <div dir={direction} className={`space-y-8 animate-in fade-in duration-300 ${fontClass}`}>
+      {readError && (
+        <div className={`p-4 bg-amber-50 border border-amber-300 text-amber-950 rounded-2xl text-xs sm:text-sm flex flex-wrap items-center justify-between gap-3 shadow-xs ${fontClass}`} role="alert">
+          <div className="flex items-center gap-2.5">
+            <AlertCircle className="w-5 h-5 text-amber-600 shrink-0" />
+            <div>
+              <div className="font-bold">{pickText('Teacher dashboard could not be loaded', 'शिक्षक डैशबोर्ड लोड नहीं हो सका', 'اساتذہ ڈیش بورڈ لوڈ نہیں ہو سکا')}</div>
+              <div className="text-[11px] opacity-80 break-words">{readError}</div>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setRetryKey(k => k + 1)}
+            disabled={readLoading}
+            className="px-4 py-2 rounded-xl bg-amber-600 text-white font-bold text-xs hover:bg-amber-700 disabled:opacity-60"
+          >
+            {readLoading ? pickText('Retrying...', 'पुनः प्रयास...', 'دوبارہ کوشش...') : pickText('Retry', 'पुनः प्रयास करें', 'दوبارہ کوشش کریں')}
+          </button>
+        </div>
+      )}
+
       {/* Banner */}
       <div className="bg-gradient-to-r from-emerald-900 to-teal-950 text-white p-6 sm:p-8 rounded-3xl shadow-xl border-b-4 border-gold-500 flex flex-wrap justify-between items-start sm:items-center gap-4">
         <div className="min-w-0 space-y-1">

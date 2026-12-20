@@ -23,7 +23,8 @@ import {
   XCircle,
   GraduationCap,
   Lock,
-  Megaphone
+  Megaphone,
+  AlertCircle
 } from 'lucide-react';
 
 export const NazimDashboard: React.FC = () => {
@@ -49,15 +50,20 @@ export const NazimDashboard: React.FC = () => {
   });
   const [refreshingLogs, setRefreshingLogs] = useState(false);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
+  const [readError, setReadError] = useState<string | null>(null);
+  const [readLoading, setReadLoading] = useState(false);
 
-  useEffect(() => {
-    async function loadData() {
+  const loadData = async () => {
+    setReadLoading(true);
+    setReadError(null);
+    try {
       const roleVal = profile?.role || 'nazim_e_taleemaat';
+      const readOpts = { throwOnError: true };
       const [perms, l, a, c] = await Promise.all([
         supabaseDataService.getNazimPermissions(),
         supabaseDataService.getTeacherLogs(undefined, roleVal, profile?.id),
-        supabaseDataService.getAdmissions(),
-        supabaseDataService.getClasses()
+        supabaseDataService.getAdmissions(readOpts),
+        supabaseDataService.getClasses(readOpts)
       ]);
       setNazimPerms(perms);
       setLogs(l);
@@ -67,8 +73,16 @@ export const NazimDashboard: React.FC = () => {
         const anns = await supabaseDataService.getPrayerAnnouncements(true, roleVal);
         setAnnouncements(anns);
       }
+    } catch (err: any) {
+      setReadError(err?.message || 'Nazim dashboard data load failed.');
+    } finally {
+      setReadLoading(false);
     }
+  };
+
+  useEffect(() => {
     loadData();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [profile?.role, profile?.id]);
 
   const handleRefreshLogs = async () => {
@@ -191,6 +205,26 @@ export const NazimDashboard: React.FC = () => {
           </span>
         </div>
       </div>
+
+      {readError && (
+        <div className={`p-3.5 bg-amber-50 text-amber-950 rounded-xl border border-amber-300 text-xs flex flex-wrap items-center justify-between gap-2 ${fontClass}`} role="alert">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
+            <div>
+              <div className="font-bold">{pickText('Dashboard data could not be loaded', 'डैशबोर्ड डेटा लोड नहीं हो सका', 'ڈیش بورڈ ڈیٹا لوڈ نہیں ہو سکا')}</div>
+              <div className="text-[11px] opacity-80 break-words">{readError}</div>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => loadData()}
+            disabled={readLoading}
+            className="px-3 py-1.5 rounded-lg bg-amber-600 text-white font-bold text-xs hover:bg-amber-700 disabled:opacity-60"
+          >
+            {readLoading ? pickText('Retrying...', 'पुनः प्रयास...', 'دوبارہ کوشش...') : pickText('Retry', 'पुनः प्रयास करें', 'دوبارہ کوشش کریں')}
+          </button>
+        </div>
+      )}
 
       {actionNotice && (
         <div className="p-3 bg-emerald-50 text-emerald-900 rounded-xl border border-emerald-200 text-xs flex items-center gap-2">

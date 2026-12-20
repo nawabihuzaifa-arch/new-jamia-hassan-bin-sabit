@@ -24,17 +24,25 @@ export const AlimaSection: React.FC = () => {
   const [activeLinks, setActiveLinks] = useState<{ [classId: string]: string }>({});
   const [loadingLinks, setLoadingLinks] = useState<string | null>(null);
   const [alimaLinkError, setAlimaLinkError] = useState<{ [classId: string]: string }>({});
+  const [readError, setReadError] = useState<string | null>(null);
+  const [classesLoading, setClassesLoading] = useState(false);
+
+  const loadBanatClasses = async () => {
+    setClassesLoading(true);
+    setReadError(null);
+    try {
+      const list = await supabaseDataService.getClasses({ throwOnError: true });
+      setBanatClasses(list.filter(c => c.is_alima_only));
+    } catch (err: any) {
+      setReadError(err?.message || 'Alima classes load failed.');
+    } finally {
+      setClassesLoading(false);
+    }
+  };
 
   useEffect(() => {
-    let active = true;
-    supabaseDataService.getClasses().then(list => {
-      if (!active) return;
-      const filtered = list.filter(c => c.is_alima_only);
-      if (filtered.length > 0) setBanatClasses(filtered);
-    });
-    return () => {
-      active = false;
-    };
+    loadBanatClasses();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const localizeDay = (dayId: string) => {
@@ -88,6 +96,26 @@ export const AlimaSection: React.FC = () => {
 
   return (
     <div dir={direction} className={`space-y-8 animate-in fade-in duration-300 ${fontClass}`}>
+      {readError && (
+        <div className={`p-4 bg-amber-50 border border-amber-300 text-amber-950 rounded-2xl text-xs sm:text-sm flex flex-wrap items-center justify-between gap-3 shadow-xs ${fontClass}`} role="alert">
+          <div className="flex items-center gap-2.5">
+            <AlertCircle className="w-5 h-5 text-amber-600 shrink-0" />
+            <div>
+              <div className="font-bold">{pickText('Alima classes could not be loaded', 'आलिमा कक्षाएँ लोड नहीं हो सकीं', 'عالمہ کلاسز لوڈ نہیں ہو سکیں')}</div>
+              <div className="text-[11px] opacity-80 break-words">{readError}</div>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => loadBanatClasses()}
+            disabled={classesLoading}
+            className="px-4 py-2 rounded-xl bg-amber-600 text-white font-bold text-xs hover:bg-amber-700 disabled:opacity-60"
+          >
+            {classesLoading ? pickText('Retrying...', 'पुनः प्रयास...', 'دوبارہ کوشش...') : pickText('Retry', 'पुनः प्रयास करें', 'دوبارہ کوشش کریں')}
+          </button>
+        </div>
+      )}
+
       {/* Banner */}
       <div className="bg-gradient-to-r from-purple-950 via-purple-900 to-indigo-950 text-white p-6 sm:p-8 rounded-3xl shadow-xl border-b-4 border-purple-400 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
