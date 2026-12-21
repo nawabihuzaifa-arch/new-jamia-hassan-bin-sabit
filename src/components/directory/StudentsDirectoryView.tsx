@@ -363,7 +363,7 @@ export const StudentsDirectoryView: React.FC<StudentsDirectoryViewProps> = ({
           <div className="animate-spin w-8 h-8 border-4 border-emerald-600 border-t-transparent rounded-full mx-auto mb-3" />
           <p className="text-sm">{tr('Loading student records...', 'छात्र अभिलेख लोड हो रहे हैं...', 'طلبہ کا ریکارڈ لوڈ ہو رہا ہے...')}</p>
         </div>
-      ) : filteredStudents.length === 0 ? (
+      ) : readError ? null : filteredStudents.length === 0 ? (
         <div className="bg-white rounded-2xl p-12 text-center text-slate-500 border border-slate-200">
           <GraduationCap className="w-12 h-12 text-slate-300 mx-auto mb-3" />
           <h3 className="text-base font-semibold text-slate-800 mb-1">

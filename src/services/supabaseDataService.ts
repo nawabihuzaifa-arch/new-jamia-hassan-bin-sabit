@@ -11220,7 +11220,6 @@ export const supabaseDataService = {
         supabase
           .from('profiles')
           .select('id, full_name, role, phone, is_active, created_at, updated_at')
-          .eq('role', 'nazim_e_taleemaat')
       ]);
       if (teachersRes.error) {
         handleCloudReadError('getStaffDirectory', teachersRes.error, options);
@@ -11249,7 +11248,13 @@ export const supabaseDataService = {
         phone: '',
         avatar_url: row.avatar_url || undefined
       } as Teacher));
-      const nazimStaff: NazimStaffMember[] = (nazimRes.data || []).map((row: any) => ({
+      // Live app_role enum has no 'nazim_e_taleemaat' value, so filter in code
+      // instead of sending an invalid enum literal to the database.
+      const nazimRows = (nazimRes.data || []).filter((row: any) => {
+        const role = String(row.role || '').toLowerCase();
+        return role === 'nazim_e_taleemaat' || role === 'nazim';
+      });
+      const nazimStaff: NazimStaffMember[] = nazimRows.map((row: any) => ({
         id: row.id,
         profile_id: row.id,
         employee_id: '',
