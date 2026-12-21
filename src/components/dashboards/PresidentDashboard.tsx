@@ -142,6 +142,7 @@ export const PresidentDashboard: React.FC<PresidentDashboardProps> = ({
   const [admissionError, setAdmissionError] = useState<string | null>(null);
   const [admissionsReadError, setAdmissionsReadError] = useState<string | null>(null);
   const [admissionsLoading, setAdmissionsLoading] = useState(false);
+  const [studentsReadError, setStudentsReadError] = useState<string | null>(null);
 
   // Course & Modes State (All 8 official courses)
   const [courses, setCourses] = useState<Course[]>(OFFICIAL_COURSES);
@@ -200,12 +201,16 @@ export const PresidentDashboard: React.FC<PresidentDashboardProps> = ({
       .getAdmissions({ throwOnError: true })
       .then(adm => ({ adm, error: null as string | null }))
       .catch(err => ({ adm: null as AdmissionApplication[] | null, error: err?.message || 'Admissions load failed.' }));
+    const studentsPromise = supabaseDataService
+      .getStudents({ throwOnError: true })
+      .then(list => ({ list, error: null as string | null }))
+      .catch(err => ({ list: [] as Student[], error: err?.message || 'Students load failed.' }));
     try {
-      const [admResult, notifs, cls, stus, tchs, pays] = await Promise.all([
+      const [admResult, notifs, cls, studentsResult, tchs, pays] = await Promise.all([
         admissionsPromise,
         supabaseDataService.getAttendanceNotifications(),
         supabaseDataService.getClasses(),
-        supabaseDataService.getStudents(),
+        studentsPromise,
         supabaseDataService.getTeachers(),
         supabaseDataService.getPaymentRecords('zakat')
       ]);
@@ -215,9 +220,10 @@ export const PresidentDashboard: React.FC<PresidentDashboardProps> = ({
         setAdmissionsReadError(null);
         setAdmissions(admResult.adm || []);
       }
+      setStudentsReadError(studentsResult.error);
       setNotifications(notifs);
       setClasses(cls);
-      setStudentsList(stus);
+      setStudentsList(studentsResult.list);
       setTeachersList(tchs);
       const verifiedZakatPayments = pays
         .filter(p => p.status === 'verified')
@@ -672,6 +678,25 @@ export const PresidentDashboard: React.FC<PresidentDashboardProps> = ({
       {/* TAB 1: EXECUTIVE OVERVIEW & ADMISSIONS */}
       {activeTab === 'overview' && (
         <div className="space-y-8 animate-in fade-in">
+          {studentsReadError && (
+            <div className={`p-3 bg-amber-50 text-amber-950 rounded-xl border border-amber-300 text-xs flex flex-wrap items-center justify-between gap-2 ${fontClass}`} role="alert">
+              <div className="flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                <div>
+                  <div className="font-bold">{pickText('Students could not be loaded', 'छात्र लोड नहीं हो सके', 'طلبہ لوڈ نہیں ہو سکے')}</div>
+                  <div className="text-[11px] opacity-80 break-words">{studentsReadError}</div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => loadDashboardData()}
+                disabled={admissionsLoading}
+                className="px-3 py-1.5 rounded-lg bg-amber-600 text-white font-bold text-xs hover:bg-amber-700 disabled:opacity-60"
+              >
+                {admissionsLoading ? pickText('Retrying...', 'पुनः प्रयास...', 'دوبارہ کوشش...') : pickText('Retry', 'पुनः प्रयास करें', 'دوبارہ کوشش کریں')}
+              </button>
+            </div>
+          )}
           {/* Institutional Metric Summary */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex items-center gap-4">

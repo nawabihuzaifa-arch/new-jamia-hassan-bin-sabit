@@ -13,6 +13,7 @@ import {
   StudentGuardian
 } from '../../types';
 import {
+  AlertCircle,
   Bell,
   BookOpen,
   Calendar,
@@ -34,6 +35,8 @@ export const ParentDashboard: React.FC = () => {
   const { profile, isDemoMode } = useAuth();
 
   const [loading, setLoading] = useState(true);
+  const [readError, setReadError] = useState<string | null>(null);
+  const [retryKey, setRetryKey] = useState(0);
   const [guardianLinks, setGuardianLinks] = useState<StudentGuardian[]>([]);
   const [wards, setWards] = useState<Student[]>([]);
   const [selectedWardId, setSelectedWardId] = useState<string>('');
@@ -47,10 +50,15 @@ export const ParentDashboard: React.FC = () => {
     let active = true;
     async function loadParentPortal() {
       setLoading(true);
+      setReadError(null);
       try {
-        const [allGuardians, allStudents, allClasses, allNotifications, allInvoices, allPayments] = await Promise.all([
+        const studentsPromise = supabaseDataService
+          .getStudents({ throwOnError: true })
+          .then(list => ({ list, error: null as string | null }))
+          .catch(err => ({ list: [] as Student[], error: err?.message || 'Students load failed.' }));
+        const [allGuardians, studentsResult, allClasses, allNotifications, allInvoices, allPayments] = await Promise.all([
           supabaseDataService.getStudentGuardians(),
-          supabaseDataService.getStudents(),
+          studentsPromise,
           supabaseDataService.getClasses(),
           supabaseDataService.getAttendanceNotifications(),
           supabaseDataService.getFeeInvoices(),
@@ -58,6 +66,8 @@ export const ParentDashboard: React.FC = () => {
         ]);
 
         if (!active) return;
+        setReadError(studentsResult.error);
+        const allStudents = studentsResult.list;
 
         const profileId = (profile?.id || '').toLowerCase();
         const profileEmail = (profile?.email || '').toLowerCase();
@@ -119,7 +129,7 @@ export const ParentDashboard: React.FC = () => {
     return () => {
       active = false;
     };
-  }, [profile?.id, profile?.email, profile?.full_name, isDemoMode]);
+  }, [profile?.id, profile?.email, profile?.full_name, isDemoMode, retryKey]);
 
   const selectedWard = wards.find((w) => w.id === selectedWardId) || wards[0] || null;
   const selectedGuardian = guardianLinks.find((g) => g.student_id === selectedWard?.id) || guardianLinks[0] || null;
@@ -234,6 +244,26 @@ export const ParentDashboard: React.FC = () => {
             : pickText('GUARDIAN ACCOUNT', 'अभिभावक खाता', 'سرپرست اکاؤنٹ')}
         </div>
       </div>
+
+      {readError && (
+        <div className={`p-4 bg-amber-50 border border-amber-300 text-amber-950 rounded-2xl text-xs sm:text-sm flex flex-wrap items-center justify-between gap-3 ${fontClass}`} role="alert">
+          <div className="flex items-center gap-2.5">
+            <AlertCircle className="w-5 h-5 text-amber-600 shrink-0" />
+            <div>
+              <div className="font-bold">{pickText('Students could not be loaded', 'छात्र लोड नहीं हो सके', 'طلبہ لوڈ نہیں ہو سکے')}</div>
+              <div className="text-[11px] opacity-80 break-words">{readError}</div>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setRetryKey(k => k + 1)}
+            disabled={loading}
+            className="px-4 py-2 rounded-xl bg-amber-600 text-white font-bold text-xs hover:bg-amber-700 disabled:opacity-60"
+          >
+            {loading ? pickText('Retrying...', 'पुनः प्रयास...', 'دوبارہ کوشش...') : pickText('Retry', 'पुनः प्रयास करें', 'دوبارہ کوشش کریں')}
+          </button>
+        </div>
+      )}
 
       {loading ? (
         <div className="bg-white rounded-3xl border border-slate-200 p-12 text-center text-slate-500">

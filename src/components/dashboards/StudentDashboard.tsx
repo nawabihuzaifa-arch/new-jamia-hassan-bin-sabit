@@ -5,6 +5,7 @@ import { INITIAL_CLASSES, WEEKDAY_OPTIONS } from '../../data/madrasaData';
 import { supabaseDataService } from '../../services/supabaseDataService';
 import { AttendanceRecord, ClassItem, FeeInvoice, PaymentRecord, Student } from '../../types';
 import {
+  AlertCircle,
   User,
   BookOpen,
   Video,
@@ -29,6 +30,8 @@ export const StudentDashboard: React.FC = () => {
   const [invoices, setInvoices] = useState<FeeInvoice[]>([]);
   const [payments, setPayments] = useState<PaymentRecord[]>([]);
   const [loadingData, setLoadingData] = useState(true);
+  const [readError, setReadError] = useState<string | null>(null);
+  const [retryKey, setRetryKey] = useState(0);
 
   const [activeRoomClass, setActiveRoomClass] = useState<ClassItem | null>(null);
   const [activeMeetingLink, setActiveMeetingLink] = useState<{ [classId: string]: string }>({});
@@ -39,15 +42,22 @@ export const StudentDashboard: React.FC = () => {
     let active = true;
     async function loadStudentPortal() {
       setLoadingData(true);
+      setReadError(null);
       try {
-        const [studentsList, allClasses, allInvoices, allPayments] = await Promise.all([
-          supabaseDataService.getStudents(),
+        const studentsPromise = supabaseDataService
+          .getStudents({ throwOnError: true })
+          .then(list => ({ list, error: null as string | null }))
+          .catch(err => ({ list: [] as Student[], error: err?.message || 'Students load failed.' }));
+        const [studentsResult, allClasses, allInvoices, allPayments] = await Promise.all([
+          studentsPromise,
           supabaseDataService.getClasses(),
           supabaseDataService.getFeeInvoices(),
           supabaseDataService.getPaymentRecords('fee')
         ]);
 
         if (!active) return;
+        setReadError(studentsResult.error);
+        const studentsList = studentsResult.list;
 
         const pid = (profile?.id || '').toLowerCase();
         const pemail = (profile?.email || '').toLowerCase();
@@ -121,7 +131,7 @@ export const StudentDashboard: React.FC = () => {
     return () => {
       active = false;
     };
-  }, [profile?.id, profile?.email, profile?.full_name, isDemoMode]);
+  }, [profile?.id, profile?.email, profile?.full_name, isDemoMode, retryKey]);
 
   const localizeDay = (dayId: string) => {
     const found = WEEKDAY_OPTIONS.find(
@@ -211,6 +221,26 @@ export const StudentDashboard: React.FC = () => {
             : pickText('STATUS: ACTIVELY ENROLLED', 'स्थिति: सक्रिय रूप से नामांकित', 'حیثیت: باضابطہ داخل شدہ')}
         </div>
       </div>
+
+      {readError && (
+        <div className={`p-4 bg-amber-50 border border-amber-300 text-amber-950 rounded-2xl text-xs sm:text-sm flex flex-wrap items-center justify-between gap-3 ${fontClass}`} role="alert">
+          <div className="flex items-center gap-2.5">
+            <AlertCircle className="w-5 h-5 text-amber-600 shrink-0" />
+            <div>
+              <div className="font-bold">{pickText('Students could not be loaded', 'छात्र लोड नहीं हो सके', 'طلبہ لوڈ نہیں ہو سکے')}</div>
+              <div className="text-[11px] opacity-80 break-words">{readError}</div>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setRetryKey(k => k + 1)}
+            disabled={loadingData}
+            className="px-4 py-2 rounded-xl bg-amber-600 text-white font-bold text-xs hover:bg-amber-700 disabled:opacity-60"
+          >
+            {loadingData ? pickText('Retrying...', 'पुनः प्रयास...', 'دوبارہ کوشش...') : pickText('Retry', 'पुनः प्रयास करें', 'دوبارہ کوشش کریں')}
+          </button>
+        </div>
+      )}
 
       {/* Enrolled Classes List with Secure Meeting Links */}
       <div className="bg-white rounded-3xl border border-slate-200 p-6 shadow-sm space-y-6">
