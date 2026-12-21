@@ -28,7 +28,7 @@ export const StudentDashboard: React.FC = () => {
   const [enrolledClasses, setEnrolledClasses] = useState<ClassItem[]>([]);
   const [attendanceRecords, setAttendanceRecords] = useState<AttendanceRecord[]>([]);
   const [invoices, setInvoices] = useState<FeeInvoice[]>([]);
-  const [payments, setPayments] = useState<PaymentRecord[]>([]);
+  const [feeReceipts, setFeeReceipts] = useState<PaymentRecord[]>([]);
   const [loadingData, setLoadingData] = useState(true);
   const [readError, setReadError] = useState<string | null>(null);
   const [retryKey, setRetryKey] = useState(0);
@@ -48,11 +48,12 @@ export const StudentDashboard: React.FC = () => {
           .getStudents({ throwOnError: true })
           .then(list => ({ list, error: null as string | null }))
           .catch(err => ({ list: [] as Student[], error: err?.message || 'Students load failed.' }));
-        const [studentsResult, allClasses, allInvoices, allPayments] = await Promise.all([
+        const [studentsResult, allClasses, allInvoices, allPayments, legacyPayments] = await Promise.all([
           studentsPromise,
           supabaseDataService.getClasses(),
           supabaseDataService.getFeeInvoices(),
-          supabaseDataService.getPaymentRecords('fee')
+          supabaseDataService.getPaymentRecords('fee'),
+          supabaseDataService.getLegacyFeePayments()
         ]);
 
         if (!active) return;
@@ -110,16 +111,18 @@ export const StudentDashboard: React.FC = () => {
           );
           setInvoices(matchedInvs);
 
-          const matchedPays = allPayments.filter(
-            (pay) =>
-              (pay.student_id && pay.student_id === matchedStudent?.id) ||
-              (matchedStudent?.student_registration_no && pay.student_reg_no === matchedStudent.student_registration_no)
-          );
-          setPayments(matchedPays);
+          const matchedPays = supabaseDataService
+            .mergePaymentRecords(allPayments, legacyPayments)
+            .filter(
+              (pay) =>
+                (pay.student_id && pay.student_id === matchedStudent?.id) ||
+                (matchedStudent?.student_registration_no && pay.student_reg_no === matchedStudent.student_registration_no)
+            );
+          setFeeReceipts(matchedPays.filter((p) => p.payment_type === 'fees' && p.status === 'verified'));
         } else {
           setAttendanceRecords([]);
           setInvoices([]);
-          setPayments([]);
+          setFeeReceipts([]);
         }
       } catch (err) {
         console.error('Failed to load StudentDashboard data:', err);
@@ -188,9 +191,15 @@ export const StudentDashboard: React.FC = () => {
   const excusedSessions = attendanceRecords.filter((r) => r.status === 'excused').length;
   const attendancePct = totalSessions > 0 ? Math.round((presentSessions / totalSessions) * 1000) / 10 : null;
 
-  const latestPaidPayment = payments.find((p) => p.status === 'verified' || p.receipt_number);
+  const latestPaidPayment = feeReceipts.find((p) => p.status === 'verified' || p.receipt_number);
   const unpaidInvoice = invoices.find((inv) => inv.status === 'unpaid' || inv.status === 'overdue');
   const paidInvoice = invoices.find((inv) => inv.status === 'paid' || inv.status === 'waived');
+  const rawRegNo = studentRecord?.student_registration_no || '';
+  const isUuidValue = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(rawRegNo);
+  const displayRegNo = rawRegNo && !isUuidValue
+    ? formatText(rawRegNo)
+    : pickText('Pending Office Assignment', 'कार्यालय आवंटन लंबित', 'دفتر سے تفویض زیرِ التواء');
+  const totalFeesPaid = feeReceipts.reduce((sum, p) => sum + Number(p.amount || 0), 0);
 
   return (
     <div dir={direction} className={`space-y-8 animate-in fade-in duration-300 ${fontClass}`}>
@@ -208,9 +217,7 @@ export const StudentDashboard: React.FC = () => {
               ? pickText(studentRecord.name, studentRecord.name, studentRecord.name_ur || studentRecord.name)
               : profile?.full_name}{' '}
             | {pickText('Reg:', 'पंजीकरण संख्या:', 'رول نمبر / رجسٹریشن:')}{' '}
-            {studentRecord?.student_registration_no
-              ? formatText(studentRecord.student_registration_no)
-              : pickText('Pending Office Assignment', 'कार्यालय आवंटन लंबित', 'دفتر سے تفویض زیرِ التواء')}
+            {displayRegNo}
           </p>
         </div>
         <div className="bg-emerald-900/80 px-4 py-2 rounded-xl text-xs font-mono font-bold border border-emerald-700">
@@ -454,6 +461,22 @@ export const StudentDashboard: React.FC = () => {
                 'इस छात्र खाते से अभी तक कोई शुल्क चालान या रसीद संबद्ध नहीं है।',
                 'اس طالب علم اکاؤنٹ سے ابھی تک کوئی فیس چالان یا رسید منسلک نہیں ہے۔'
               )}
+            </div>
+          )}
+          {feeReceipts.length > 0 && (
+            <div className="p-3 bg-emerald-50/70 rounded-xl border border-emerald-200 text-xs space-y-2">
+              <div className="flex items-center justify-between font-bold text-emerald-900">
+                <span>{pickText('Verified Fee Receipts', 'सत्यापित शुल्क रसीदें', 'تصدیق شدہ فیس رسیدیں')}</span>
+                <span className="tabular-nums">{formatCurrency(totalFeesPaid)}</span>
+              </div>
+              <div className="space-y-1">
+                {feeReceipts.slice(0, 5).map((p) => (
+                  <div key={p.id} className="flex items-center justify-between gap-2 text-[11px] text-emerald-800">
+                    <span className="font-mono truncate">{formatText(p.receipt_number || p.transaction_id)}</span>
+                    <span className="tabular-nums shrink-0">{formatCurrency(p.amount)}</span>
+                  </div>
+                ))}
+              </div>
             </div>
           )}
           <p className={`text-[11px] text-slate-500 ${fontClass}`}>

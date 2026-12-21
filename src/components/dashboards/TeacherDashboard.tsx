@@ -49,6 +49,7 @@ export const TeacherDashboard: React.FC = () => {
   const [attendanceSource, setAttendanceSource] = useState<'live_db' | 'demo' | 'default'>('default');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [teacherAccountStatus, setTeacherAccountStatus] = useState<'active' | 'suspended' | 'deactivated'>('active');
+  const [matchedTeacherId, setMatchedTeacherId] = useState<string>('');
   const [readError, setReadError] = useState<string | null>(null);
   const [readLoading, setReadLoading] = useState(false);
   const [retryKey, setRetryKey] = useState(0);
@@ -82,6 +83,7 @@ export const TeacherDashboard: React.FC = () => {
 
         const effectiveTeacherId =
           matchedTeacherRec?.id || profile?.id || (isDemoMode ? 'tch-001' : '__unassigned__');
+        setMatchedTeacherId(matchedTeacherRec?.id || '');
 
         const logsList = await supabaseDataService.getTeacherLogs(
           effectiveTeacherId,
@@ -93,14 +95,23 @@ export const TeacherDashboard: React.FC = () => {
 
         if (liveClasses.length > 0) {
           // Strict class isolation: Teachers ONLY access their own assigned classes (even in preview mode)
-          const ownClasses = liveClasses.filter(
-            c =>
-              c.teacher_id === effectiveTeacherId ||
-              (profile?.id && c.teacher_id === profile.id) ||
-              (matchedTeacherRec && c.teacher_id === matchedTeacherRec.id) ||
-              (profile?.full_name && c.teacher_name && profile.full_name === c.teacher_name) ||
-              (profile?.full_name && c.teacher_name_ur && profile.full_name === c.teacher_name_ur)
-          );
+          const ownClasses = liveClasses
+            .filter(
+              c =>
+                c.teacher_id === effectiveTeacherId ||
+                (profile?.id && c.teacher_id === profile.id) ||
+                (!c.teacher_id && profile?.full_name && c.teacher_name && profile.full_name === c.teacher_name) ||
+                (!c.teacher_id && profile?.full_name && c.teacher_name_ur && profile.full_name === c.teacher_name_ur)
+            )
+            .map(c =>
+              matchedTeacherRec && (c.teacher_id === matchedTeacherRec.id || c.teacher_id === profile?.id)
+                ? {
+                    ...c,
+                    teacher_name: matchedTeacherRec.name || c.teacher_name,
+                    teacher_name_ur: matchedTeacherRec.name_ur || matchedTeacherRec.name || c.teacher_name_ur
+                  }
+                : c
+            );
           if (ownClasses.length > 0) {
             setClasses(ownClasses);
             setSelectedClass(prev => ownClasses.find(c => c.id === prev.id) || ownClasses[0]);
@@ -149,18 +160,23 @@ export const TeacherDashboard: React.FC = () => {
     };
   }, [selectedClass, pickText]);
 
-  const classTeacherDisplay = pickText(
-    selectedClass.teacher_name,
-    selectedClass.teacher_name,
-    selectedClass.teacher_name_ur || selectedClass.teacher_name
-  );
-
-  // Security check: Verify if currently logged-in faculty is assigned to this class
+  // Security check: Verify if currently logged-in faculty is assigned to this class.
+  // class.teacher_id points to public.teachers.id, not auth profile id.
   const isAssigned =
-    selectedClass.teacher_id === profile?.id ||
-    (profile?.full_name && selectedClass.teacher_name_ur && profile.full_name === selectedClass.teacher_name_ur) ||
-    (profile?.full_name && selectedClass.teacher_name && profile.full_name === selectedClass.teacher_name) ||
+    (!!matchedTeacherId && selectedClass.teacher_id === matchedTeacherId) ||
+    (!!selectedClass.teacher_id && selectedClass.teacher_id === profile?.id) ||
+    (!selectedClass.teacher_id && !!profile?.full_name && selectedClass.teacher_name === profile.full_name) ||
+    (!selectedClass.teacher_id && !!profile?.full_name && selectedClass.teacher_name_ur === profile.full_name) ||
     (isDemoMode && selectedClass.teacher_id === 'tch-001' && (profile?.id?.includes('teacher') || profile?.email?.includes('saeed')));
+
+  const classTeacherDisplay =
+    isAssigned && profile?.full_name
+      ? profile.full_name
+      : pickText(
+          selectedClass.teacher_name,
+          selectedClass.teacher_name,
+          selectedClass.teacher_name_ur || selectedClass.teacher_name
+        );
 
   const toggleStudentStatus = (studentId: string) => {
     if (!isAssigned) {
@@ -577,6 +593,15 @@ export const TeacherDashboard: React.FC = () => {
               </div>
             )}
 
+            {attendance.length === 0 && (
+              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-500">
+                {pickText(
+                  'No students are enrolled in this class yet. Add enrollments to mark attendance.',
+                  'इस कक्षा में अभी कोई छात्र नामांकित नहीं है। उपस्थिति दर्ज करने के लिए पहले नामांकन जोड़ें।',
+                  'اس کلاس میں ابھی کوئی طالب علم داخل نہیں ہے۔ حاضری کے لیے پہلے اندراج شامل کریں۔'
+                )}
+              </div>
+            )}
             <div className="divide-y divide-slate-100">
               {attendance.map(rec => (
                 <div key={rec.id} className="py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm">
@@ -613,9 +638,9 @@ export const TeacherDashboard: React.FC = () => {
             <button
               type="button"
               onClick={handleSaveAttendance}
-              disabled={!isAssigned || isSavingAttendance}
+              disabled={!isAssigned || isSavingAttendance || attendance.length === 0}
               className={`w-full py-2.5 px-4 rounded-xl text-xs font-bold shadow transition-colors flex items-center justify-center gap-2 ${
-                isAssigned && !isSavingAttendance
+                isAssigned && !isSavingAttendance && attendance.length > 0
                   ? 'bg-emerald-850 hover:bg-emerald-900 text-white cursor-pointer'
                   : 'bg-slate-200 text-slate-400 cursor-not-allowed border border-slate-300 shadow-none'
               }`}

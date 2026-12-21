@@ -1482,7 +1482,7 @@ export const supabaseDataService = {
           name: item.group_name || item.course_name || fallback?.name || 'Class',
           name_ur: item.course_name_urdu || fallback?.name_ur || item.group_name || 'کلاس',
           course_id: item.course_id || fallback?.course_id || 'core',
-          teacher_id: item.teacher_id || fallback?.teacher_id || 'tch-01',
+          teacher_id: item.teacher_id || (demoMode ? (fallback?.teacher_id || 'tch-01') : ''),
           teacher_name: item.teacher_name || fallback?.teacher_name || 'Assigned Instructor',
           teacher_name_ur: item.teacher_name_urdu || fallback?.teacher_name_ur || 'معلم صاحب',
           class_type: item.class_type || 'hybrid',
@@ -2945,6 +2945,33 @@ export const supabaseDataService = {
 
   // REGISTERED GUARDIANS QUERY
   async getStudentGuardians(studentId?: string): Promise<StudentGuardian[]> {
+    if (!isDemoPreviewSession() && isSupabaseConfigured() && supabase) {
+      try {
+        let query = supabase.from('student_guardians').select('*');
+        if (studentId) {
+          query = query.eq('student_id', studentId);
+        }
+        const { data, error } = await query;
+        if (error) {
+          console.warn('[getStudentGuardians cloud read warn]:', error.message);
+          return [];
+        }
+        return (data || []).map((row: any) => ({
+          id: row.id,
+          student_id: row.student_id,
+          guardian_name: row.guardian_name || '',
+          guardian_phone: row.guardian_phone || '',
+          guardian_email: row.guardian_email || undefined,
+          guardian_relation: row.guardian_relation || 'Father',
+          is_verified: Boolean(row.is_verified),
+          user_profile_id: row.user_profile_id || row.guardian_profile_id || undefined,
+          created_at: row.created_at || ''
+        } as StudentGuardian));
+      } catch (err: any) {
+        console.warn('[getStudentGuardians cloud read error]:', err?.message || err);
+        return [];
+      }
+    }
     if (studentId) {
       return demoGuardians.filter(g => g.student_id === studentId);
     }
@@ -3161,7 +3188,25 @@ export const supabaseDataService = {
 
   // ZAKAT & IMDAD
   async getZakatFunds(): Promise<ZakatFund[]> {
-    return ZAKAT_FUNDS;
+    if (isDemoPreviewSession() || !isSupabaseConfigured() || !supabase) {
+      return ZAKAT_FUNDS;
+    }
+    try {
+      const { data, error } = await supabase.from('zakat_funds').select('*');
+      if (error) {
+        // Live table may not exist yet; never show demo fund numbers as real data.
+        console.warn('[getZakatFunds live read warn]:', error.message);
+        return [];
+      }
+      return (data || []).map((row: any) => ({
+        ...row,
+        balance: Number(row.balance || 0),
+        target_amount: Number(row.target_amount || 0)
+      } as ZakatFund));
+    } catch (err: any) {
+      console.warn('[getZakatFunds live read error]:', err?.message || err);
+      return [];
+    }
   },
 
   async getZakatRateConfig(): Promise<ZakatRateConfig> {
@@ -4363,6 +4408,59 @@ export const supabaseDataService = {
       records = records.filter(r => r.payment_type === filterType);
     }
     return records.sort((a, b) => new Date(b.submitted_at || b.date).getTime() - new Date(a.submitted_at || a.date).getTime());
+  },
+
+  // Legacy live fee_payments receipts (mapped to PaymentRecord shape for dashboards)
+  async getLegacyFeePayments(options?: CloudReadOptions): Promise<PaymentRecord[]> {
+    if (isDemoPreviewSession() || !isSupabaseConfigured() || !supabase) {
+      return [];
+    }
+    try {
+      const { data, error } = await supabase
+        .from('fee_payments')
+        .select('*')
+        .order('payment_date', { ascending: false });
+      if (error) {
+        handleCloudReadError('getLegacyFeePayments', error, options);
+        return [];
+      }
+      return (data || []).map((row: any) => {
+        const receipt = String(row.receipt_number || '');
+        const paymentType: PaymentCategory = receipt.startsWith('HSB-ZKT')
+          ? 'zakat'
+          : receipt.startsWith('HSB-IMD')
+          ? 'imdad'
+          : 'fees';
+        return {
+          id: row.id,
+          payment_type: paymentType,
+          donor_or_student_name: row.payer_name || '',
+          contact_phone: row.mobile_number || '',
+          amount: Number(row.amount || 0),
+          transaction_id: row.reference_number || receipt,
+          reference_number: row.reference_number || '',
+          date: row.payment_date || row.created_at || '',
+          status: (row.status || 'pending_verification') as PaymentRecord['status'],
+          receipt_number: row.receipt_number || undefined,
+          receipt_issued_at: row.verified_at || row.payment_date || undefined,
+          student_id: row.student_id || undefined,
+          submitted_at: row.created_at || undefined,
+          cloud_synced: true
+        };
+      });
+    } catch (err: any) {
+      if (err instanceof Error && err.message.startsWith('getLegacyFeePayments cloud read failed:')) throw err;
+      handleCloudReadError('getLegacyFeePayments', err, options);
+      return [];
+    }
+  },
+
+  mergePaymentRecords(...lists: PaymentRecord[][]): PaymentRecord[] {
+    const byId = new Map<string, PaymentRecord>();
+    lists.forEach(list => list.forEach(record => byId.set(record.id, record)));
+    return Array.from(byId.values()).sort(
+      (a, b) => new Date(b.date || b.submitted_at || '').getTime() - new Date(a.date || a.submitted_at || '').getTime()
+    );
   },
 
   async getPaymentRecordByReference(query: string): Promise<PaymentRecord | null> {
@@ -7566,13 +7664,10 @@ export const supabaseDataService = {
 
     if (!targetClass && !isDemoPreviewSession() && isSupabaseConfigured() && supabase) {
       try {
-        const { data: liveClassRow } = await supabase
-          .from('classes')
-          .select('id, name, name_ur, course_id, teacher_id, teacher_name, teacher_name_ur, class_type, schedule_days, schedule_time, status, is_alima_only')
-          .eq('id', classId)
-          .maybeSingle();
-        if (liveClassRow) {
-          targetClass = liveClassRow as ClassItem;
+        const liveClasses = await this.getClasses();
+        const liveClassItem = liveClasses.find(c => c.id === classId);
+        if (liveClassItem) {
+          targetClass = liveClassItem;
         }
       } catch {
         // handled cleanly below
@@ -7856,7 +7951,7 @@ export const supabaseDataService = {
         try {
           const { data: byProfile } = await supabase
             .from('teachers')
-            .select('id, profile_id, is_alima_teacher, is_active, employment_status')
+            .select('id, profile_id, is_alima_teacher')
             .eq('profile_id', effectiveUserId)
             .maybeSingle();
           if (byProfile) {
@@ -7864,7 +7959,7 @@ export const supabaseDataService = {
           } else {
             const { data: byId } = await supabase
               .from('teachers')
-              .select('id, profile_id, is_alima_teacher, is_active, employment_status')
+              .select('id, profile_id, is_alima_teacher')
               .eq('id', effectiveUserId)
               .maybeSingle();
             if (byId) matchedTeacher = byId as Teacher;

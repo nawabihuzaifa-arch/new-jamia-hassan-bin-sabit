@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useLanguage } from '../../context/LanguageContext';
 import { useAuth } from '../../context/AuthContext';
-import { ZAKAT_FUNDS, OFFICIAL_COURSES, INITIAL_CLASSES, INITIAL_GUARDIANS } from '../../data/madrasaData';
+import { OFFICIAL_COURSES, INITIAL_CLASSES, INITIAL_GUARDIANS } from '../../data/madrasaData';
 import { supabaseDataService } from '../../services/supabaseDataService';
 import { 
   AdmissionApplication, 
@@ -10,7 +10,8 @@ import {
   AttendanceNotification, 
   CourseLevel,
   Student,
-  Teacher
+  Teacher,
+  ZakatFund
 } from '../../types';
 import { 
   ShieldCheck, 
@@ -89,9 +90,8 @@ export const PresidentDashboard: React.FC<PresidentDashboardProps> = ({
   // Dynamic Institutional Stats
   const [studentsList, setStudentsList] = useState<Student[]>([]);
   const [teachersList, setTeachersList] = useState<Teacher[]>([]);
-  const [zakatReserveTotal, setZakatReserveTotal] = useState<number>(() =>
-    ZAKAT_FUNDS.reduce((sum, f) => sum + f.balance, 0)
-  );
+  const [zakatFunds, setZakatFunds] = useState<ZakatFund[]>([]);
+  const [zakatReserveTotal, setZakatReserveTotal] = useState<number>(0);
 
   // Nazim promotion allowlist state (persisted locally cleanly)
   const [promotedAccounts, setPromotedAccounts] = useState<string[]>(() => {
@@ -206,13 +206,15 @@ export const PresidentDashboard: React.FC<PresidentDashboardProps> = ({
       .then(list => ({ list, error: null as string | null }))
       .catch(err => ({ list: [] as Student[], error: err?.message || 'Students load failed.' }));
     try {
-      const [admResult, notifs, cls, studentsResult, tchs, pays] = await Promise.all([
+      const [admResult, notifs, cls, studentsResult, tchs, pays, legacyPays, funds] = await Promise.all([
         admissionsPromise,
         supabaseDataService.getAttendanceNotifications(),
         supabaseDataService.getClasses(),
         studentsPromise,
         supabaseDataService.getTeachers(),
-        supabaseDataService.getPaymentRecords('zakat')
+        supabaseDataService.getPaymentRecords('zakat'),
+        supabaseDataService.getLegacyFeePayments(),
+        supabaseDataService.getZakatFunds()
       ]);
       if (admResult.error) {
         setAdmissionsReadError(admResult.error);
@@ -225,10 +227,12 @@ export const PresidentDashboard: React.FC<PresidentDashboardProps> = ({
       setClasses(cls);
       setStudentsList(studentsResult.list);
       setTeachersList(tchs);
-      const verifiedZakatPayments = pays
-        .filter(p => p.status === 'verified')
-        .reduce((acc, p) => acc + p.amount, 0);
-      const baseFundsTotal = ZAKAT_FUNDS.reduce((sum, f) => sum + f.balance, 0);
+      const verifiedZakatPayments = supabaseDataService
+        .mergePaymentRecords(pays, legacyPays)
+        .filter(p => p.payment_type === 'zakat' && p.status === 'verified')
+        .reduce((acc, p) => acc + Number(p.amount || 0), 0);
+      const baseFundsTotal = funds.reduce((sum, f) => sum + Number(f.balance || 0), 0);
+      setZakatFunds(funds);
       setZakatReserveTotal(baseFundsTotal + verifiedZakatPayments);
     } catch (err: any) {
       setAdmissionsReadError(err?.message || 'Dashboard data load failed.');
@@ -659,7 +663,13 @@ export const PresidentDashboard: React.FC<PresidentDashboardProps> = ({
           }`}
         >
           <GraduationCap className="w-4 h-4 text-emerald-700 shrink-0" />
-          <span>{t('tab_students_directory')}</span>
+          <span>
+            {pickText(
+              `Students Directory (${formatNumber(studentsList.length)})`,
+              `छात्र निर्देशिका (${formatNumber(studentsList.length)})`,
+              `طلبہ کی ڈائریکٹری (${formatNumber(studentsList.length)})`
+            )}
+          </span>
         </button>
 
         <button
@@ -671,7 +681,13 @@ export const PresidentDashboard: React.FC<PresidentDashboardProps> = ({
           }`}
         >
           <Award className="w-4 h-4 text-emerald-700 shrink-0" />
-          <span>{t('tab_teachers_directory')}</span>
+          <span>
+            {pickText(
+              `Teachers Directory (${formatNumber(teachersList.length)})`,
+              `शिक्षक निर्देशिका (${formatNumber(teachersList.length)})`,
+              `اساتذۂ کرام کی ڈائریکٹری (${formatNumber(teachersList.length)})`
+            )}
+          </span>
         </button>
       </div>
 
@@ -707,9 +723,6 @@ export const PresidentDashboard: React.FC<PresidentDashboardProps> = ({
                 <span className={`text-xs text-slate-500 ${fontClass}`}>{t('hero_stat_students')}</span>
                 <div className="text-xl font-bold text-slate-900 tabular-nums">
                   {formatNumber(studentsList.length)}
-                  <span className="text-[11px] font-normal text-slate-500 ms-1">
-                    / {formatNumber(5000)}
-                  </span>
                 </div>
               </div>
             </div>
@@ -1026,9 +1039,18 @@ export const PresidentDashboard: React.FC<PresidentDashboardProps> = ({
               </button>
             </div>
 
+            {zakatFunds.length === 0 ? (
+              <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 text-xs text-slate-600">
+                {pickText(
+                  'No live fund records are configured yet. Only recorded verified receipts are included in the Zakat total above.',
+                  'अभी कोई लाइव फंड रिकॉर्ड कॉन्फ़िगर नहीं है। ऊपर दिए गए ज़कात कुल में केवल दर्ज सत्यापित प्राप्तियाँ शामिल हैं।',
+                  'ابھی کوئی لائیو فنڈ ریکارڈ موجود نہیں ہے۔ اوپر دی گئی زکوٰۃ رقم میں صرف درج تصدیق شدہ وصولیاں شامل ہیں۔'
+                )}
+              </div>
+            ) : (
             <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-              {ZAKAT_FUNDS.map(fund => {
-                const pct = Math.min(100, Math.round((fund.balance / fund.target_amount) * 100));
+              {zakatFunds.map(fund => {
+                const pct = fund.target_amount > 0 ? Math.min(100, Math.round((fund.balance / fund.target_amount) * 100)) : 0;
                 return (
                   <div
                     key={fund.id}
@@ -1058,6 +1080,7 @@ export const PresidentDashboard: React.FC<PresidentDashboardProps> = ({
                 );
               })}
             </div>
+            )}
           </div>
 
           {/* Non-Destructive Browser Data Backup Instructions & Complete JSON Export */}

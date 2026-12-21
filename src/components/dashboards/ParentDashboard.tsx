@@ -45,6 +45,7 @@ export const ParentDashboard: React.FC = () => {
   const [notifications, setNotifications] = useState<AttendanceNotification[]>([]);
   const [invoices, setInvoices] = useState<FeeInvoice[]>([]);
   const [payments, setPayments] = useState<PaymentRecord[]>([]);
+  const [enrolledClassIds, setEnrolledClassIds] = useState<string[]>([]);
 
   useEffect(() => {
     let active = true;
@@ -56,13 +57,14 @@ export const ParentDashboard: React.FC = () => {
           .getStudents({ throwOnError: true })
           .then(list => ({ list, error: null as string | null }))
           .catch(err => ({ list: [] as Student[], error: err?.message || 'Students load failed.' }));
-        const [allGuardians, studentsResult, allClasses, allNotifications, allInvoices, allPayments] = await Promise.all([
+        const [allGuardians, studentsResult, allClasses, allNotifications, allInvoices, allPayments, legacyPayments] = await Promise.all([
           supabaseDataService.getStudentGuardians(),
           studentsPromise,
           supabaseDataService.getClasses(),
           supabaseDataService.getAttendanceNotifications(),
           supabaseDataService.getFeeInvoices(),
-          supabaseDataService.getPaymentRecords('fee')
+          supabaseDataService.getPaymentRecords('fee'),
+          supabaseDataService.getLegacyFeePayments()
         ]);
 
         if (!active) return;
@@ -110,7 +112,7 @@ export const ParentDashboard: React.FC = () => {
           )
         );
         setPayments(
-          allPayments.filter((pay) =>
+          supabaseDataService.mergePaymentRecords(allPayments, legacyPayments).filter((pay) =>
             matchedWards.some(
               (w) =>
                 (pay.student_id && pay.student_id === w.id) ||
@@ -139,18 +141,29 @@ export const ParentDashboard: React.FC = () => {
     async function loadWardAttendance() {
       if (!selectedWard?.id) {
         setAttendanceRecords([]);
+        setEnrolledClassIds([]);
         return;
       }
       const res = await supabaseDataService.getAttendanceHistory({ studentId: selectedWard.id });
       if (active) {
         setAttendanceRecords(res.data || []);
       }
+      const enrollmentChecks = await Promise.all(
+        classes.map(async (cls) => {
+          const enr = await supabaseDataService.getClassEnrollments(cls.id);
+          const isIn = (enr.data || []).some((e) => e.student_id === selectedWard.id);
+          return isIn ? cls.id : null;
+        })
+      );
+      if (active) {
+        setEnrolledClassIds(enrollmentChecks.filter(Boolean) as string[]);
+      }
     }
     loadWardAttendance();
     return () => {
       active = false;
     };
-  }, [selectedWard?.id]);
+  }, [selectedWard?.id, classes]);
 
   const localizeDay = (dayId: string) => {
     const found = WEEKDAY_OPTIONS.find(
@@ -171,12 +184,26 @@ export const ParentDashboard: React.FC = () => {
   };
 
   const wardClasses = selectedWard
-    ? classes.filter(
-        (c) =>
-          c.id === selectedWard.assigned_class_id ||
-          c.course_id === selectedWard.course_id
-      )
+    ? (() => {
+        const direct = classes.filter(
+          (c) => c.id === selectedWard.assigned_class_id || enrolledClassIds.includes(c.id)
+        );
+        if (direct.length > 0) return direct;
+        return classes.filter((c) => c.course_id === selectedWard.course_id);
+      })()
     : [];
+  const wardTeacherNames = Array.from(
+    new Set(
+      wardClasses
+        .map((c) => (language === 'ur' ? c.teacher_name_ur || c.teacher_name : c.teacher_name))
+        .filter(Boolean)
+    )
+  );
+  const wardDisplayRegNo = (() => {
+    const raw = selectedWard?.student_registration_no || '';
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(raw);
+    return raw && !isUuid ? formatText(raw) : pickText('Not Assigned', 'अभी आवंटित नहीं', 'ابھی تفویض نہیں');
+  })();
 
   const wardAttendance = attendanceRecords;
   const totalSessions = wardAttendance.length;
@@ -199,8 +226,10 @@ export const ParentDashboard: React.FC = () => {
   const wardPayments = selectedWard
     ? payments.filter(
         (p) =>
-          (p.student_id && p.student_id === selectedWard.id) ||
-          (selectedWard.student_registration_no && p.student_reg_no === selectedWard.student_registration_no)
+          p.payment_type === 'fees' &&
+          p.status === 'verified' &&
+          ((p.student_id && p.student_id === selectedWard.id) ||
+            (selectedWard.student_registration_no && p.student_reg_no === selectedWard.student_registration_no))
       )
     : [];
 
@@ -306,7 +335,11 @@ export const ParentDashboard: React.FC = () => {
                 >
                   <GraduationCap className="w-4 h-4" />
                   <span>{pickText(w.name, w.name, w.name_ur || w.name)}</span>
-                  <span className="font-mono text-[10px] opacity-80">({formatText(w.student_registration_no)})</span>
+                  <span className="font-mono text-[10px] opacity-80">
+                    ({/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(w.student_registration_no || '')
+                      ? pickText('ID Pending', 'आईडी लंबित', 'آئی ڈی زیرِ التواء')
+                      : formatText(w.student_registration_no)})
+                  </span>
                 </button>
               ))}
             </div>
@@ -320,13 +353,15 @@ export const ParentDashboard: React.FC = () => {
               </div>
               <div className="min-w-0">
                 <span className="text-[11px] font-mono font-bold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
-                  {formatText(selectedWard.student_registration_no)}
+                  {wardDisplayRegNo}
                 </span>
                 <h3 className="text-lg font-bold text-slate-900 mt-1 truncate">
                   {pickText(selectedWard.name, selectedWard.name, selectedWard.name_ur || selectedWard.name)}
                 </h3>
                 <p className="text-xs text-slate-500 truncate">
-                  {getLocalizedCourseName(selectedWard)} • {selectedWard.current_level || selectedWard.assigned_class_name || '—'}
+                  {getLocalizedCourseName(selectedWard)}
+                  {(selectedWard.current_level || selectedWard.assigned_class_name) &&
+                    ` • ${selectedWard.current_level || selectedWard.assigned_class_name}`}
                 </p>
               </div>
             </div>
@@ -349,11 +384,9 @@ export const ParentDashboard: React.FC = () => {
                 {pickText('Assigned Instructor', 'नामित शिक्षक', 'نگران استاذ')}
               </span>
               <span className="text-sm font-bold text-slate-800 block truncate">
-                {pickText(
-                  selectedWard.assigned_teacher_name || 'Faculty Desk',
-                  selectedWard.assigned_teacher_name || 'शिक्षक विभाग',
-                  selectedWard.assigned_teacher_name_ur || selectedWard.assigned_teacher_name || 'متعلقہ استاذ'
-                )}
+                {selectedWard.assigned_teacher_name ||
+                  wardTeacherNames.join(language === 'ur' ? '، ' : ', ') ||
+                  pickText('Assigned Instructor', 'नामित शिक्षक', 'متعلقہ استاذ')}
               </span>
             </div>
           </div>

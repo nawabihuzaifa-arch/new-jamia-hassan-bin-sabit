@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useLanguage } from '../../context/LanguageContext';
 import { useAuth } from '../../context/AuthContext';
-import { ZAKAT_FUNDS, DEFAULT_ZAKAT_IMDAD_POLICIES } from '../../data/madrasaData';
+import { DEFAULT_ZAKAT_IMDAD_POLICIES } from '../../data/madrasaData';
 import { supabaseDataService } from '../../services/supabaseDataService';
 import { getKolkataCurrentDate } from '../../utils/adScheduleUtils';
 import {
@@ -12,6 +12,7 @@ import {
   PaymentCategory,
   PaymentRecord,
   QRPaymentConfig,
+  ZakatFund,
   ZakatImdadPolicyConfig
 } from '../../types';
 import { QRCodeCard } from '../common/QRCodeCard';
@@ -57,6 +58,7 @@ export const AccountantDashboard: React.FC = () => {
   const [ledgerEntries, setLedgerEntries] = useState<FinancialLedgerEntry[]>([]);
   const [qrConfigs, setQrConfigs] = useState<QRPaymentConfig[]>([]);
   const [imdadApps, setImdadApps] = useState<ImdadApplication[]>([]);
+  const [zakatFunds, setZakatFunds] = useState<ZakatFund[]>([]);
 
   const [paymentFilter, setPaymentFilter] = useState<'all' | PaymentCategory>('all');
   const [statusFilter, setStatusFilter] = useState<'all' | 'pending_verification' | 'verified' | 'rejected'>('all');
@@ -127,22 +129,25 @@ export const AccountantDashboard: React.FC = () => {
     setReadError(null);
     try {
       const readOpts = { throwOnError: true };
-      const [p, q, inv, led, perm, imd, pol] = await Promise.all([
+      const [p, q, inv, led, perm, imd, pol, legacy, funds] = await Promise.all([
         supabaseDataService.getPaymentRecords(undefined, readOpts),
         supabaseDataService.getQRPaymentConfigs(readOpts),
         supabaseDataService.getFeeInvoices(readOpts),
         supabaseDataService.getFinancialLedgerEntries(readOpts),
         supabaseDataService.getAccountantPermissions(),
         supabaseDataService.getImdadApplications('accountant', readOpts),
-        supabaseDataService.getZakatImdadPolicies()
+        supabaseDataService.getZakatImdadPolicies(),
+        supabaseDataService.getLegacyFeePayments(),
+        supabaseDataService.getZakatFunds()
       ]);
-      setPayments(p);
+      setPayments(supabaseDataService.mergePaymentRecords(p, legacy));
       setQrConfigs(q);
       setFeeRecords(inv);
       setLedgerEntries(led);
       setPerms(perm);
       setImdadApps(imd);
       setPolicy(pol);
+      setZakatFunds(funds);
     } catch (err: any) {
       setReadError(err?.message || 'Finance data load failed.');
     } finally {
@@ -1341,9 +1346,18 @@ export const AccountantDashboard: React.FC = () => {
               </div>
             </div>
 
+            {zakatFunds.length === 0 ? (
+              <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 text-xs text-slate-600">
+                {pickText(
+                  'No live fund records are configured yet. Fund balances will appear here after they are added to the database.',
+                  'अभी कोई लाइव फंड रिकॉर्ड कॉन्फ़िगर नहीं है। डेटाबेस में जोड़े जाने पर शेष राशि यहाँ दिखेगी।',
+                  'ابھی کوئی لائیو فنڈ ریکارڈ موجود نہیں ہے۔ ڈیٹابیس میں شامل ہونے پر بقایا رقم یہاں ظاہر ہوگی۔'
+                )}
+              </div>
+            ) : (
             <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-              {ZAKAT_FUNDS.map(fund => {
-                const pct = Math.min(100, Math.round((fund.balance / fund.target_amount) * 100));
+              {zakatFunds.map(fund => {
+                const pct = fund.target_amount > 0 ? Math.min(100, Math.round((fund.balance / fund.target_amount) * 100)) : 0;
                 return (
                   <div
                     key={fund.id}
@@ -1373,6 +1387,7 @@ export const AccountantDashboard: React.FC = () => {
                 );
               })}
             </div>
+            )}
           </div>
 
           {/* Register Zakat / Imdad Application with Supporting Doc (Intake Workflow) */}
